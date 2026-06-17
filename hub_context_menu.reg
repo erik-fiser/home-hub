@@ -1,0 +1,24 @@
+Windows Registry Editor Version 5.00
+
+; ════════════════════════════════════════════════════════════════
+;  Domácí Hub – přidá položku do pravého kliknutí na ploše
+; ────────────────────────────────────────────────────────────────
+;  PŘED SPUŠTĚNÍM:
+;    1. Otevři tento soubor v Notepad
+;    2. Nahraď C:\\Tools\\hub.exe skutečnou cestou k tvému hub.exe
+;       (zpětná lomítka musí být zdvojená: C:\\Users\\Erik\\hub.exe)
+;    3. Ulož a dvakrát klikni → Ano → OK
+;
+;  Jak odinstalovat:
+;    Spusť druhý .reg soubor (hub_context_menu_uninstall.reg)
+;    NEBO v regedit smaž klíč:
+;    HKEY_CLASSES_ROOT\DesktopBackground\Shell\DomacHub
+; ════════════════════════════════════════════════════════════════
+
+[HKEY_CLASSES_ROOT\DesktopBackground\Shell\DomacHub]
+@="Domácí Hub"
+"Icon"="C:\\Tools\\hub.exe,0"
+"Position"="Top"
+
+[HKEY_CLASSES_ROOT\DesktopBackground\Shell\DomacHub\command]
+@="\"C:\\Tools\\hub.exe\""
