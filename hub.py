@@ -4,7 +4,7 @@
 ╠══════════════════════════════════════════════════════════╣
 ║  Požadavky:  pip install customtkinter                   ║
 ║  Spuštění:   python hub.py                               ║
-║  Repo:       github.com/TVOJE-JMENO/domaci-hub           ║
+║  Repo:       github.com/erik-fiser/home-hub           ║
 ╚══════════════════════════════════════════════════════════╝
 """
 
@@ -16,8 +16,8 @@ from tkinter import filedialog, messagebox
 #  VERZE  +  GITHUB – nastav před nahráním na GitHub
 # ────────────────────────────────────────────────────────────
 VERSION       = "1.0.0"
-GITHUB_USER   = "tvoje-jmeno"   # ← GitHub username
-GITHUB_REPO   = "domaci-hub"    # ← název repozitáře
+GITHUB_USER   = "erik-fiser"   # ← GitHub username
+GITHUB_REPO   = "home-hub"    # ← název repozitáře
 GITHUB_BRANCH = "main"
 
 _RAW        = f"https://raw.githubusercontent.com/{GITHUB_USER}/{GITHUB_REPO}/{GITHUB_BRANCH}"
