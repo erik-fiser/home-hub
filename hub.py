@@ -279,6 +279,7 @@ class HubApp(ctk.CTk):
         disp = self._entry_display.get().strip() or "DISPLAY1"
         if mmt and os.path.exists(mmt):
             subprocess.Popen(f'"{mmt}" /enable \\\\.\\{disp}', shell=True)
+        subprocess.run("taskkill /f /im Dimmer.exe", shell=True, capture_output=True)
         self._btn_sleep.configure(state="normal", text="🌙  Spustit večerní režim")
         self._btn_cancel.configure(state="disabled")
         self._status("Časovač zrušen – monitor probuzen.", C_WARN)
