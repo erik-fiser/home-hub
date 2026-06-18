@@ -127,12 +127,13 @@ def _get_colors():
     mode = ctk.get_appearance_mode()
     return _COLORS_DARK if mode == "Dark" else _COLORS_LIGHT
 
-C_ACCENT  = _COLORS_LIGHT["accent"]
-C_HEADER  = _COLORS_LIGHT["header"]
-C_OK      = _COLORS_LIGHT["ok"]
-C_WARN    = _COLORS_LIGHT["warn"]
-C_ERR     = _COLORS_LIGHT["err"]
-C_MUTED   = _COLORS_LIGHT["text_mute"]
+_INITIAL_COLORS = _get_colors()
+C_ACCENT  = _INITIAL_COLORS["accent"]
+C_HEADER  = _INITIAL_COLORS["header"]
+C_OK      = _INITIAL_COLORS["ok"]
+C_WARN    = _INITIAL_COLORS["warn"]
+C_ERR     = _INITIAL_COLORS["err"]
+C_MUTED   = _INITIAL_COLORS["text_mute"]
 
 
 class HubApp(ctk.CTk):
@@ -155,9 +156,9 @@ class HubApp(ctk.CTk):
         hdr = ctk.CTkFrame(self, fg_color=C_HEADER, corner_radius=0)
         hdr.pack(fill="x")
         ctk.CTkLabel(hdr, text=f"{ICONS['home']}  Domácí Hub",
-                     font=ctk.CTkFont(size=22, weight="bold"), text_color=C_ACCENT).pack(pady=(16, 2))
+                     font=ctk.CTkFont(size=22, weight="bold"), text_color=_get_colors()["text_main"]).pack(pady=(16, 2))
         ctk.CTkLabel(hdr, text="Rodinný automatizační panel",
-                     font=ctk.CTkFont(size=11), text_color=C_MUTED).pack(pady=(0, 14))
+                     font=ctk.CTkFont(size=11), text_color=_get_colors()["text_sub"]).pack(pady=(0, 14))
 
         sc = ctk.CTkScrollableFrame(self, fg_color="transparent")
         sc.pack(fill="both", expand=True, padx=16, pady=12)
@@ -262,7 +263,7 @@ class HubApp(ctk.CTk):
 
     def _h(self, p, t):
         ctk.CTkLabel(p, text=t, font=ctk.CTkFont(size=13, weight="bold"),
-                     text_color=C_ACCENT).pack(anchor="w", pady=(4, 6))
+                     text_color=_get_colors()["text_main"]).pack(anchor="w", pady=(4, 6))
 
     def _div(self, p):
         divider_color = _COLORS_DARK["divider"] if ctk.get_appearance_mode() == "Dark" else _COLORS_LIGHT["divider"]
@@ -409,6 +410,18 @@ class HubApp(ctk.CTk):
     def _toggle_theme(self, value):
         mode = "Dark" if "Dark" in value else "Light"
         ctk.set_appearance_mode(mode)
+        # Aktualizovat barvy
+        global C_ACCENT, C_HEADER, C_OK, C_WARN, C_ERR, C_MUTED
+        colors = _get_colors()
+        C_ACCENT = colors["accent"]
+        C_HEADER = colors["header"]
+        C_OK = colors["ok"]
+        C_WARN = colors["warn"]
+        C_ERR = colors["err"]
+        C_MUTED = colors["text_mute"]
+        # Překreslit UI
+        self.destroy()
+        self.__init__()
 
     def _save_settings(self):
         self._cfg["dimmer_path"]     = self._entry_dimmer.get().strip()
