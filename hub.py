@@ -208,7 +208,7 @@ class HubApp(ctk.CTk):
                      text_color=get_colors()["text_main"]).pack(anchor="w", pady=(4, 6))
 
     def _div(self, p):
-        divider_color = _COLORS_DARK["divider"] if ctk.get_appearance_mode() == "Dark" else _COLORS_LIGHT["divider"]
+        divider_color = COLORS_DARK["divider"] if ctk.get_appearance_mode() == "Dark" else COLORS_LIGHT["divider"]
         ctk.CTkFrame(p, height=2, fg_color=divider_color).pack(fill="x", pady=12)
 
     def _btn(self, p, text, cmd):
