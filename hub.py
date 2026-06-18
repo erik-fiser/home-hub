@@ -10,7 +10,20 @@
 
 import customtkinter as ctk
 import subprocess, os, sys, json, threading, urllib.request
-from tkinter import filedialog, messagebox
+from tkinter import filedialog, messagebox, font as tkFont
+
+# Registrovat Material Icons font
+_FONT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts", "MaterialIcons-Regular.ttf")
+if os.path.exists(_FONT_PATH):
+    try:
+        tkFont.nametofont("TkDefaultFont")
+        import ctypes
+        ctypes.windll.gdi32.AddFontResourceW(_FONT_PATH)
+        _MATERIAL_FONT = "Material Icons"
+    except:
+        _MATERIAL_FONT = None
+else:
+    _MATERIAL_FONT = None
 
 # ────────────────────────────────────────────────────────────
 #  VERZE  +  GITHUB – nastav před nahráním na GitHub
@@ -43,7 +56,7 @@ BASE_DIR    = os.path.dirname(sys.executable if getattr(sys, "frozen", False)
                               else os.path.abspath(__file__))
 CONFIG_FILE = os.path.join(BASE_DIR, "hub_config.json")
 
-# Ikony – emoji (bez TTF fontu se Material Icons unicode zobrazují špatně)
+# Ikony – emoji (Material Icons unicode bez fontu vypadají špatně)
 ICONS = {
     "home":     "🏠",
     "moon":     "🌙",
@@ -82,32 +95,32 @@ def save_config(cfg: dict) -> bool:
 # ────────────────────────────────────────────────────────────
 #  APLIKACE
 # ────────────────────────────────────────────────────────────
-ctk.set_appearance_mode("light")
+ctk.set_appearance_mode("dark")
+
+# Barvy pro Dark Mode (dle Crowdin)
+_COLORS_DARK = {
+    "accent":    "#7ba3b3",
+    "header":    "#1a1a1a",
+    "text_main": "#ffffff",
+    "text_sub":  "#b0b0b0",
+    "text_mute": "#808080",
+    "ok":        "#66bb6a",
+    "warn":      "#ffa726",
+    "err":       "#ef5350",
+    "divider":   "#333333",
+}
 
 # Barvy pro Light Mode
 _COLORS_LIGHT = {
-    "accent":    "#C41E3A",
-    "header":    "#F5F5F5",
+    "accent":    "#7ba3b3",
+    "header":    "#f5f5f5",
     "text_main": "#1a1a1a",
     "text_sub":  "#666666",
-    "text_mute": "#757575",
-    "ok":        "#2ecc71",
-    "warn":      "#e67e22",
-    "err":       "#e74c3c",
-    "divider":   "#E0E0E0",
-}
-
-# Barvy pro Dark Mode
-_COLORS_DARK = {
-    "accent":    "#C41E3A",
-    "header":    "#2a2a2a",
-    "text_main": "#E8E8E8",
-    "text_sub":  "#999999",
     "text_mute": "#999999",
     "ok":        "#66bb6a",
     "warn":      "#ffa726",
     "err":       "#ef5350",
-    "divider":   "#404040",
+    "divider":   "#e0e0e0",
 }
 
 def _get_colors():
@@ -169,12 +182,12 @@ class HubApp(ctk.CTk):
         self._btn_sleep = ctk.CTkButton(
             row, text=f"{ICONS['moon']}  Spustit večerní režim", command=self._start_sleep,
             height=50, font=ctk.CTkFont(size=14, weight="bold"),
-            fg_color="#C41E3A", hover_color="#A01630")
+            fg_color="#ffffff", text_color="#1a1a1a", hover_color="#e0e0e0")
         self._btn_sleep.grid(row=0, column=0, sticky="ew", padx=(0, 6))
         self._btn_cancel = ctk.CTkButton(
             row, text=f"{ICONS['block']}", width=52, command=self._cancel_timer,
             height=50, font=ctk.CTkFont(size=17),
-            fg_color="#C41E3A", hover_color="#A01630", state="disabled")
+            fg_color="#7ba3b3", hover_color="#6b8a99", state="disabled")
         self._btn_cancel.grid(row=0, column=1)
 
         # ── DALŠÍ FUNKCE ────────────────────────────────────
@@ -194,7 +207,7 @@ class HubApp(ctk.CTk):
         # ═══════════════════════════════════════════════════════
         ctk.CTkButton(sc, text="➕  Sem přidej vlastní tlačítka (viz komentáře v kódu)",
                       height=42, font=ctk.CTkFont(size=12),
-                      fg_color="#C41E3A", hover_color="#A01630",
+                      fg_color="#7ba3b3", hover_color="#6b8a99",
                       border_width=0,
                       state="disabled").pack(fill="x", pady=(0, 4))
 
@@ -220,10 +233,23 @@ class HubApp(ctk.CTk):
                                              btn_icon=ICONS['search'],
                                              btn_color="#2d3a4a")
 
+        # Theme toggle
+        theme_frame = ctk.CTkFrame(cfg_card, fg_color="transparent")
+        theme_frame.pack(fill="x", padx=14, pady=(10, 8))
+        ctk.CTkLabel(theme_frame, text="Vzhled:",
+                     font=ctk.CTkFont(size=12)).pack(anchor="w", pady=(0, 4))
+        self._theme_toggle = ctk.CTkSegmentedButton(
+            theme_frame, values=["🌙 Dark", "☀️ Light"],
+            command=self._toggle_theme,
+            font=ctk.CTkFont(size=11))
+        current_mode = "Dark" if ctk.get_appearance_mode() == "Dark" else "Light"
+        self._theme_toggle.set(f"{'🌙 ' if current_mode == 'Dark' else '☀️ '}{current_mode}")
+        self._theme_toggle.pack(fill="x")
+
         ctk.CTkButton(cfg_card, text=f"{ICONS['save']}  Uložit nastavení",
                       command=self._save_settings, height=34,
                       font=ctk.CTkFont(size=12),
-                      fg_color="#C41E3A", hover_color="#A01630").pack(
+                      fg_color="#ffffff", text_color="#1a1a1a", hover_color="#e0e0e0").pack(
             fill="x", padx=14, pady=(4, 14))
 
         # Stavový řádek
@@ -379,6 +405,10 @@ class HubApp(ctk.CTk):
             return
         subprocess.Popen(mmt)
         self._status("MultiMonitorTool otevřen – zjisti číslo MSI monitoru.", C_ACCENT)
+
+    def _toggle_theme(self, value):
+        mode = "Dark" if "Dark" in value else "Light"
+        ctk.set_appearance_mode(mode)
 
     def _save_settings(self):
         self._cfg["dimmer_path"]     = self._entry_dimmer.get().strip()
