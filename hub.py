@@ -1,6 +1,6 @@
 """
 ╔══════════════════════════════════════════════════════════╗
-║              🏠  Domácí Hub  –  hub.py                  ║
+║              Domácí Hub  –  hub.py                       ║
 ╠══════════════════════════════════════════════════════════╣
 ║  Požadavky:  pip install customtkinter                   ║
 ║  Spuštění:   python hub.py                               ║
@@ -43,6 +43,20 @@ BASE_DIR    = os.path.dirname(sys.executable if getattr(sys, "frozen", False)
                               else os.path.abspath(__file__))
 CONFIG_FILE = os.path.join(BASE_DIR, "hub_config.json")
 
+# Ikony – emoji (bez TTF fontu se Material Icons unicode zobrazují špatně)
+ICONS = {
+    "home":     "🏠",
+    "moon":     "🌙",
+    "settings": "⚙️",
+    "save":     "💾",
+    "done":     "✓",
+    "block":    "⛔",
+    "search":   "🔍",
+    "folder":   "📂",
+    "schedule": "⏱",
+    "warning":  "⚠",
+}
+
 
 def load_config() -> dict:
     d = {"dimmer_path": "", "sleep_minutes": 90,
@@ -68,15 +82,44 @@ def save_config(cfg: dict) -> bool:
 # ────────────────────────────────────────────────────────────
 #  APLIKACE
 # ────────────────────────────────────────────────────────────
-ctk.set_appearance_mode("dark")
-ctk.set_default_color_theme("blue")
+ctk.set_appearance_mode("light")
 
-C_ACCENT  = "#5b9bd5"
-C_HEADER  = "#0f1b2d"
-C_OK      = "#2ecc71"
-C_WARN    = "#e67e22"
-C_ERR     = "#e74c3c"
-C_MUTED   = "#666666"
+# Barvy pro Light Mode
+_COLORS_LIGHT = {
+    "accent":    "#C41E3A",
+    "header":    "#F5F5F5",
+    "text_main": "#1a1a1a",
+    "text_sub":  "#666666",
+    "text_mute": "#757575",
+    "ok":        "#2ecc71",
+    "warn":      "#e67e22",
+    "err":       "#e74c3c",
+    "divider":   "#E0E0E0",
+}
+
+# Barvy pro Dark Mode
+_COLORS_DARK = {
+    "accent":    "#C41E3A",
+    "header":    "#2a2a2a",
+    "text_main": "#E8E8E8",
+    "text_sub":  "#999999",
+    "text_mute": "#999999",
+    "ok":        "#66bb6a",
+    "warn":      "#ffa726",
+    "err":       "#ef5350",
+    "divider":   "#404040",
+}
+
+def _get_colors():
+    mode = ctk.get_appearance_mode()
+    return _COLORS_DARK if mode == "Dark" else _COLORS_LIGHT
+
+C_ACCENT  = _COLORS_LIGHT["accent"]
+C_HEADER  = _COLORS_LIGHT["header"]
+C_OK      = _COLORS_LIGHT["ok"]
+C_WARN    = _COLORS_LIGHT["warn"]
+C_ERR     = _COLORS_LIGHT["err"]
+C_MUTED   = _COLORS_LIGHT["text_mute"]
 
 
 class HubApp(ctk.CTk):
@@ -98,16 +141,16 @@ class HubApp(ctk.CTk):
         # Záhlaví
         hdr = ctk.CTkFrame(self, fg_color=C_HEADER, corner_radius=0)
         hdr.pack(fill="x")
-        ctk.CTkLabel(hdr, text="🏠  Domácí Hub",
-                     font=ctk.CTkFont(size=22, weight="bold")).pack(pady=(16, 2))
+        ctk.CTkLabel(hdr, text=f"{ICONS['home']}  Domácí Hub",
+                     font=ctk.CTkFont(size=22, weight="bold"), text_color=C_ACCENT).pack(pady=(16, 2))
         ctk.CTkLabel(hdr, text="Rodinný automatizační panel",
                      font=ctk.CTkFont(size=11), text_color=C_MUTED).pack(pady=(0, 14))
 
         sc = ctk.CTkScrollableFrame(self, fg_color="transparent")
         sc.pack(fill="both", expand=True, padx=16, pady=12)
 
-        # ── 🌙 VEČERNÍ RUTINA ──────────────────────────────────
-        self._h(sc, "🌙  Večerní rutina")
+        # ── VEČERNÍ RUTINA ────────────────────────────────────
+        self._h(sc, f"{ICONS['moon']}  Večerní rutina")
 
         card = ctk.CTkFrame(sc)
         card.pack(fill="x", pady=(0, 8))
@@ -124,19 +167,19 @@ class HubApp(ctk.CTk):
         row.pack(fill="x", pady=(0, 10))
         row.columnconfigure(0, weight=1)
         self._btn_sleep = ctk.CTkButton(
-            row, text="🌙  Spustit večerní režim", command=self._start_sleep,
+            row, text=f"{ICONS['moon']}  Spustit večerní režim", command=self._start_sleep,
             height=50, font=ctk.CTkFont(size=14, weight="bold"),
-            fg_color="#1a5fb4", hover_color="#1c71d8")
+            fg_color="#C41E3A", hover_color="#A01630")
         self._btn_sleep.grid(row=0, column=0, sticky="ew", padx=(0, 6))
         self._btn_cancel = ctk.CTkButton(
-            row, text="⛔", width=52, command=self._cancel_timer,
+            row, text=f"{ICONS['block']}", width=52, command=self._cancel_timer,
             height=50, font=ctk.CTkFont(size=17),
-            fg_color="#922b21", hover_color="#cb4335", state="disabled")
+            fg_color="#C41E3A", hover_color="#A01630", state="disabled")
         self._btn_cancel.grid(row=0, column=1)
 
-        # ── ⚙️ DALŠÍ FUNKCE ────────────────────────────────────
+        # ── DALŠÍ FUNKCE ────────────────────────────────────
         self._div(sc)
-        self._h(sc, "⚙️  Další funkce")
+        self._h(sc, f"{ICONS['settings']}  Další funkce")
 
         # ═══════════════════════════════════════════════════════
         # SEM PŘIDÁVEJ VLASTNÍ TLAČÍTKA pomocí self._btn(sc, ...)
@@ -151,13 +194,13 @@ class HubApp(ctk.CTk):
         # ═══════════════════════════════════════════════════════
         ctk.CTkButton(sc, text="➕  Sem přidej vlastní tlačítka (viz komentáře v kódu)",
                       height=42, font=ctk.CTkFont(size=12),
-                      fg_color="#1e1e1e", hover_color="#1e1e1e",
-                      border_width=1, border_color="#3a3a3a",
+                      fg_color="#C41E3A", hover_color="#A01630",
+                      border_width=0,
                       state="disabled").pack(fill="x", pady=(0, 4))
 
-        # ── 🔧 NASTAVENÍ ────────────────────────────────────────
+        # ── NASTAVENÍ ────────────────────────────────────────
         self._div(sc)
-        self._h(sc, "🔧  Nastavení")
+        self._h(sc, f"{ICONS['settings']}  Nastavení")
 
         cfg_card = ctk.CTkFrame(sc)
         cfg_card.pack(fill="x", pady=(0, 8))
@@ -174,18 +217,18 @@ class HubApp(ctk.CTk):
                                              self._cfg.get("disable_display", "DISPLAY1"),
                                              "např. DISPLAY1",
                                              self._show_monitors,
-                                             btn_icon="🔍",
+                                             btn_icon=ICONS['search'],
                                              btn_color="#2d3a4a")
 
-        ctk.CTkButton(cfg_card, text="💾  Uložit nastavení",
+        ctk.CTkButton(cfg_card, text=f"{ICONS['save']}  Uložit nastavení",
                       command=self._save_settings, height=34,
                       font=ctk.CTkFont(size=12),
-                      fg_color="#1e6644", hover_color="#2d9e68").pack(
+                      fg_color="#C41E3A", hover_color="#A01630").pack(
             fill="x", padx=14, pady=(4, 14))
 
         # Stavový řádek
         self._lbl_status = ctk.CTkLabel(
-            self, text=f"✓  Připraveno  (v{VERSION})",
+            self, text=f"{ICONS['done']}  Připraveno  (v{VERSION})",
             font=ctk.CTkFont(size=11), text_color=C_MUTED)
         self._lbl_status.pack(side="bottom", pady=8)
 
@@ -196,7 +239,8 @@ class HubApp(ctk.CTk):
                      text_color=C_ACCENT).pack(anchor="w", pady=(4, 6))
 
     def _div(self, p):
-        ctk.CTkFrame(p, height=2, fg_color="#252525").pack(fill="x", pady=12)
+        divider_color = _COLORS_DARK["divider"] if ctk.get_appearance_mode() == "Dark" else _COLORS_LIGHT["divider"]
+        ctk.CTkFrame(p, height=2, fg_color=divider_color).pack(fill="x", pady=12)
 
     def _btn(self, p, text, cmd):
         """Přidá standardní tlačítko – používej v sekci Další funkce."""
@@ -204,7 +248,9 @@ class HubApp(ctk.CTk):
                       height=42, font=ctk.CTkFont(size=13)).pack(fill="x", pady=(0, 6))
 
     def _path_row(self, parent, label, value, placeholder, btn_cmd,
-                  btn_icon="📂", btn_color=None) -> ctk.CTkEntry:
+                  btn_icon=None, btn_color=None) -> ctk.CTkEntry:
+        if btn_icon is None:
+            btn_icon = ICONS['folder']
         ctk.CTkLabel(parent, text=label,
                      font=ctk.CTkFont(size=12)).pack(anchor="w", padx=14, pady=(10, 2))
         row = ctk.CTkFrame(parent, fg_color="transparent")
@@ -248,9 +294,9 @@ class HubApp(ctk.CTk):
         dp = self._entry_dimmer.get().strip()
         if dp and os.path.exists(dp):
             subprocess.Popen(dp)
-            dm = " + Dimmer ✓"
+            dm = f" + Dimmer {ICONS['done']}"
         elif dp:
-            dm = " | ⚠ Dimmer nenalezen"
+            dm = f" | {ICONS['warning']} Dimmer nenalezen"
         else:
             dm = ""
 
@@ -260,16 +306,16 @@ class HubApp(ctk.CTk):
         if mmt and os.path.exists(mmt):
             self.after(800, lambda: subprocess.Popen(
                 f'"{mmt}" /disable \\\\.\\{disp}', shell=True))
-            mm = f" + {disp} off ✓"
+            mm = f" + {disp} off {ICONS['done']}"
         elif mmt:
-            mm = " | ⚠ MMTool nenalezen"
+            mm = f" | {ICONS['warning']} MMTool nenalezen"
         else:
             mm = ""
 
         self._btn_sleep.configure(state="disabled",
-                                  text=f"⏱  Aktivní – vypnutí za {mins} min")
+                                  text=f"{ICONS['schedule']}  Aktivní – vypnutí za {mins} min")
         self._btn_cancel.configure(state="normal")
-        self._status(f"✓  Spuštěno: {mins} min{dm}{mm}", C_OK)
+        self._status(f"{ICONS['done']}  Spuštěno: {mins} min{dm}{mm}", C_OK)
         self._cfg["sleep_minutes"] = mins
         save_config(self._cfg)
 
@@ -280,7 +326,7 @@ class HubApp(ctk.CTk):
         if mmt and os.path.exists(mmt):
             subprocess.Popen(f'"{mmt}" /enable \\\\.\\{disp}', shell=True)
         subprocess.run("taskkill /f /im Dimmer.exe", shell=True, capture_output=True)
-        self._btn_sleep.configure(state="normal", text="🌙  Spustit večerní režim")
+        self._btn_sleep.configure(state="normal", text=f"{ICONS['moon']}  Spustit večerní režim")
         self._btn_cancel.configure(state="disabled")
         self._status("Časovač zrušen – monitor probuzen.", C_WARN)
 
@@ -338,8 +384,8 @@ class HubApp(ctk.CTk):
         self._cfg["dimmer_path"]     = self._entry_dimmer.get().strip()
         self._cfg["mmtool_path"]     = self._entry_mmtool.get().strip()
         self._cfg["disable_display"] = self._entry_display.get().strip() or "DISPLAY1"
-        self._status("✓  Nastavení uloženo." if save_config(self._cfg)
-                     else "⚠  Nepodařilo se uložit.", C_OK if save_config(self._cfg)
+        self._status(f"{ICONS['done']}  Nastavení uloženo." if save_config(self._cfg)
+                     else f"{ICONS['warning']}  Nepodařilo se uložit.", C_OK if save_config(self._cfg)
                      else C_ERR)
 
 
