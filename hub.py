@@ -183,7 +183,9 @@ class HubApp(ctk.CTk):
         self._btn_sleep = ctk.CTkButton(
             row, text=f"{ICONS['moon']}  Spustit večerní režim", command=self._start_sleep,
             height=50, font=ctk.CTkFont(size=14, weight="bold"),
-            fg_color="#ffffff", text_color="#1a1a1a", hover_color="#e0e0e0")
+            fg_color="#7ba3b3" if ctk.get_appearance_mode() == "Dark" else "#ffffff",
+            text_color="#ffffff" if ctk.get_appearance_mode() == "Dark" else "#1a1a1a",
+            hover_color="#6b8a99" if ctk.get_appearance_mode() == "Dark" else "#e0e0e0")
         self._btn_sleep.grid(row=0, column=0, sticky="ew", padx=(0, 6))
         self._btn_cancel = ctk.CTkButton(
             row, text=f"{ICONS['block']}", width=52, command=self._cancel_timer,
