@@ -11,19 +11,7 @@
 import customtkinter as ctk
 import subprocess, os, sys, json, threading, urllib.request
 from tkinter import filedialog, messagebox, font as tkFont
-
-# Registrovat Material Icons font
-_FONT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts", "MaterialIcons-Regular.ttf")
-if os.path.exists(_FONT_PATH):
-    try:
-        tkFont.nametofont("TkDefaultFont")
-        import ctypes
-        ctypes.windll.gdi32.AddFontResourceW(_FONT_PATH)
-        _MATERIAL_FONT = "Material Icons"
-    except:
-        _MATERIAL_FONT = None
-else:
-    _MATERIAL_FONT = None
+from theme import ICONS, COLORS_DARK, COLORS_LIGHT, get_colors, C_ACCENT, C_HEADER, C_OK, C_WARN, C_ERR, C_MUTED
 
 # ────────────────────────────────────────────────────────────
 #  VERZE  +  GITHUB – nastav před nahráním na GitHub
@@ -56,20 +44,6 @@ BASE_DIR    = os.path.dirname(sys.executable if getattr(sys, "frozen", False)
                               else os.path.abspath(__file__))
 CONFIG_FILE = os.path.join(BASE_DIR, "hub_config.json")
 
-# Ikony – emoji (Material Icons unicode bez fontu vypadají špatně)
-ICONS = {
-    "home":     "🏠",
-    "moon":     "🌙",
-    "settings": "⚙️",
-    "save":     "💾",
-    "done":     "✓",
-    "block":    "⛔",
-    "search":   "🔍",
-    "folder":   "📂",
-    "schedule": "⏱",
-    "warning":  "⚠",
-}
-
 
 def load_config() -> dict:
     d = {"dimmer_path": "", "sleep_minutes": 90,
@@ -95,45 +69,6 @@ def save_config(cfg: dict) -> bool:
 # ────────────────────────────────────────────────────────────
 #  APLIKACE
 # ────────────────────────────────────────────────────────────
-ctk.set_appearance_mode("dark")
-
-# Barvy pro Dark Mode (dle Crowdin)
-_COLORS_DARK = {
-    "accent":    "#7ba3b3",
-    "header":    "#1a1a1a",
-    "text_main": "#ffffff",
-    "text_sub":  "#b0b0b0",
-    "text_mute": "#808080",
-    "ok":        "#66bb6a",
-    "warn":      "#ffa726",
-    "err":       "#ef5350",
-    "divider":   "#333333",
-}
-
-# Barvy pro Light Mode
-_COLORS_LIGHT = {
-    "accent":    "#7ba3b3",
-    "header":    "#f5f5f5",
-    "text_main": "#1a1a1a",
-    "text_sub":  "#666666",
-    "text_mute": "#999999",
-    "ok":        "#66bb6a",
-    "warn":      "#ffa726",
-    "err":       "#ef5350",
-    "divider":   "#e0e0e0",
-}
-
-def _get_colors():
-    mode = ctk.get_appearance_mode()
-    return _COLORS_DARK if mode == "Dark" else _COLORS_LIGHT
-
-_INITIAL_COLORS = _get_colors()
-C_ACCENT  = _INITIAL_COLORS["accent"]
-C_HEADER  = _INITIAL_COLORS["header"]
-C_OK      = _INITIAL_COLORS["ok"]
-C_WARN    = _INITIAL_COLORS["warn"]
-C_ERR     = _INITIAL_COLORS["err"]
-C_MUTED   = _INITIAL_COLORS["text_mute"]
 
 
 class HubApp(ctk.CTk):
@@ -156,9 +91,9 @@ class HubApp(ctk.CTk):
         hdr = ctk.CTkFrame(self, fg_color=C_HEADER, corner_radius=0)
         hdr.pack(fill="x")
         ctk.CTkLabel(hdr, text=f"{ICONS['home']}  Domácí Hub",
-                     font=ctk.CTkFont(size=22, weight="bold"), text_color=_get_colors()["text_main"]).pack(pady=(16, 2))
+                     font=ctk.CTkFont(size=22, weight="bold"), text_color=get_colors()["text_main"]).pack(pady=(16, 2))
         ctk.CTkLabel(hdr, text="Rodinný automatizační panel",
-                     font=ctk.CTkFont(size=11), text_color=_get_colors()["text_sub"]).pack(pady=(0, 14))
+                     font=ctk.CTkFont(size=11), text_color=get_colors()["text_sub"]).pack(pady=(0, 14))
 
         sc = ctk.CTkScrollableFrame(self, fg_color="transparent")
         sc.pack(fill="both", expand=True, padx=16, pady=12)
@@ -209,7 +144,7 @@ class HubApp(ctk.CTk):
         #       lambda: subprocess.Popen("start https://netflix.com", shell=True))
         # ═══════════════════════════════════════════════════════
         # Placeholder button – pro vlastní tlačítka
-        btn_colors = _get_colors()
+        btn_colors = get_colors()
         hint_bg = "#2a2a2a" if ctk.get_appearance_mode() == "Dark" else "#f0f0f0"
         hint_text = btn_colors["text_sub"]
         ctk.CTkButton(sc, text="➕  Sem přidej vlastní tlačítka (viz komentáře v kódu)",
@@ -270,7 +205,7 @@ class HubApp(ctk.CTk):
 
     def _h(self, p, t):
         ctk.CTkLabel(p, text=t, font=ctk.CTkFont(size=13, weight="bold"),
-                     text_color=_get_colors()["text_main"]).pack(anchor="w", pady=(4, 6))
+                     text_color=get_colors()["text_main"]).pack(anchor="w", pady=(4, 6))
 
     def _div(self, p):
         divider_color = _COLORS_DARK["divider"] if ctk.get_appearance_mode() == "Dark" else _COLORS_LIGHT["divider"]
@@ -419,7 +354,7 @@ class HubApp(ctk.CTk):
         ctk.set_appearance_mode(mode)
         # Aktualizovat barvy
         global C_ACCENT, C_HEADER, C_OK, C_WARN, C_ERR, C_MUTED
-        colors = _get_colors()
+        colors = get_colors()
         C_ACCENT = colors["accent"]
         C_HEADER = colors["header"]
         C_OK = colors["ok"]
