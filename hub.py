@@ -79,6 +79,9 @@ class HubApp(ctk.CTk):
         self.geometry("430x640")
         self.resizable(False, False)
         self._cfg = load_config()
+        # Načíst theme preference
+        theme = self._cfg.get("theme", "Dark")
+        ctk.set_appearance_mode(theme)
         self._build_ui()
         # Kontrola aktualizací 1 s po startu (UI musí být připravené)
         self.after(1000, lambda: threading.Thread(
@@ -352,18 +355,11 @@ class HubApp(ctk.CTk):
     def _toggle_theme(self, value):
         mode = "Dark" if "Dark" in value else "Light"
         ctk.set_appearance_mode(mode)
-        # Aktualizovat barvy
-        global C_ACCENT, C_HEADER, C_OK, C_WARN, C_ERR, C_MUTED
-        colors = get_colors()
-        C_ACCENT = colors["accent"]
-        C_HEADER = colors["header"]
-        C_OK = colors["ok"]
-        C_WARN = colors["warn"]
-        C_ERR = colors["err"]
-        C_MUTED = colors["text_mute"]
-        # Překreslit UI
-        self.destroy()
-        self.__init__()
+        # Uložit theme preference
+        self._cfg["theme"] = mode
+        save_config(self._cfg)
+        messagebox.showinfo("Vzhled", f"Byl nastaven {mode} mode.\n\nPro plné efekt restartuj aplikaci.")
+
 
     def _save_settings(self):
         self._cfg["dimmer_path"]     = self._entry_dimmer.get().strip()
