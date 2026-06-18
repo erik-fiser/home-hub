@@ -206,10 +206,15 @@ class HubApp(ctk.CTk):
         #   self._btn(sc, "📺 Netflix",
         #       lambda: subprocess.Popen("start https://netflix.com", shell=True))
         # ═══════════════════════════════════════════════════════
+        # Placeholder button – pro vlastní tlačítka
+        btn_colors = _get_colors()
+        hint_bg = "#2a2a2a" if ctk.get_appearance_mode() == "Dark" else "#f0f0f0"
+        hint_text = btn_colors["text_sub"]
         ctk.CTkButton(sc, text="➕  Sem přidej vlastní tlačítka (viz komentáře v kódu)",
                       height=42, font=ctk.CTkFont(size=12),
-                      fg_color="#7ba3b3", hover_color="#6b8a99",
-                      border_width=0,
+                      fg_color=hint_bg, hover_color=hint_bg,
+                      text_color=hint_text,
+                      border_width=1, border_color=btn_colors["divider"],
                       state="disabled").pack(fill="x", pady=(0, 4))
 
         # ── NASTAVENÍ ────────────────────────────────────────
