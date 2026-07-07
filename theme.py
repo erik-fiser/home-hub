@@ -20,7 +20,7 @@ def _load_material_font():
     try:
         res = ctypes.windll.gdi32.AddFontResourceExW(MATERIAL_FONT_PATH, 0x10, 0)
         if res:
-            ctypes.windll.user32.SendMessageW(0xFFFF, 0x001D, 0, 0)
+            ctypes.windll.user32.PostMessageW(0xFFFF, 0x001D, 0, 0)
             return True
     except Exception:
         pass
