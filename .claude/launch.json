@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "Domácí Hub",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["hub.py"],
+      "port": null
+    }
+  ]
+}
