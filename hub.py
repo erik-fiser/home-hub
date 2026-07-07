@@ -9,14 +9,21 @@
 """
 
 import customtkinter as ctk
-import subprocess, os, sys, json, threading, urllib.request
+import subprocess, os, sys, json, threading, urllib.request, socket
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
 from tkinter import filedialog, messagebox, font as tkFont
 from theme import ICONS, COLORS_DARK, COLORS_LIGHT, get_colors, get_color, icon_font, C_ACCENT, C_HEADER, C_OK, C_WARN, C_ERR, C_MUTED
+try:
+    import psutil
+except Exception:
+    psutil = None
 
 # ────────────────────────────────────────────────────────────
 #  VERZE  +  GITHUB – nastav před nahráním na GitHub
 # ────────────────────────────────────────────────────────────
-VERSION       = "1.0.0"
+VERSION       = "2.0.0"
 GITHUB_USER   = "erik-fiser"   # ← GitHub username
 GITHUB_REPO   = "home-hub"    # ← název repozitáře
 GITHUB_BRANCH = "main"
@@ -47,7 +54,8 @@ CONFIG_FILE = os.path.join(BASE_DIR, "hub_config.json")
 
 def load_config() -> dict:
     d = {"dimmer_path": "", "sleep_minutes": 90,
-         "mmtool_path": "", "disable_display": "DISPLAY1"}
+         "mmtool_path": "", "disable_display": "DISPLAY1",
+         "api_enabled": True, "api_port": 8765}
     try:
         if os.path.exists(CONFIG_FILE):
             with open(CONFIG_FILE, "r", encoding="utf-8") as f:
@@ -66,6 +74,93 @@ def save_config(cfg: dict) -> bool:
         return False
 
 
+class HubApiHandler(BaseHTTPRequestHandler):
+    app = None
+
+    def do_GET(self):
+        if not self.app:
+            self._send_text("API není připraveno", 503)
+            return
+
+        parsed = urlparse(self.path)
+        path = parsed.path.lower()
+        query = parse_qs(parsed.query)
+
+        if path in {"/", "/index.html"}:
+            self._send_html(self.app._render_api_page())
+            return
+
+        if path == "/api/status":
+            self._send_json(self.app._get_status_payload())
+            return
+
+        if path == "/api/sleep/start":
+            self.app._queue_action(self.app._start_sleep)
+            self._send_json({"ok": True, "action": "sleep_start"})
+            return
+
+        if path == "/api/sleep/cancel":
+            self.app._queue_action(self.app._cancel_timer)
+            self._send_json({"ok": True, "action": "sleep_cancel"})
+            return
+
+        if path == "/api/system/shutdown":
+            self.app._queue_action(lambda: self.app._run_system_command("shutdown /s /t 0", "PC vypínám.", "Vypnutí selhalo."))
+            self._send_json({"ok": True, "action": "shutdown"})
+            return
+
+        if path == "/api/system/restart":
+            self.app._queue_action(lambda: self.app._run_system_command("shutdown /r /t 0", "PC restartuji.", "Restart selhal."))
+            self._send_json({"ok": True, "action": "restart"})
+            return
+
+        if path == "/api/action/spotify":
+            self.app._queue_action(lambda: subprocess.Popen("start spotify", shell=True))
+            self._send_json({"ok": True, "action": "spotify"})
+            return
+
+        if path == "/api/action/open" and query.get("target"):
+            target = query["target"][0]
+            if target == "netflix":
+                self.app._queue_action(lambda: subprocess.Popen("start https://netflix.com", shell=True))
+            elif target == "youtube":
+                self.app._queue_action(lambda: subprocess.Popen("start https://youtube.com", shell=True))
+            else:
+                self._send_json({"ok": False, "error": "unknown_target"}, 400)
+                return
+            self._send_json({"ok": True, "action": target})
+            return
+
+        self._send_text("Not found", 404)
+
+    def _send_json(self, payload, status=200):
+        body = json.dumps(payload).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_html(self, body):
+        data = body.encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _send_text(self, body, status=200):
+        data = body.encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, format, *args):
+        return
+
+
 # ────────────────────────────────────────────────────────────
 #  APLIKACE
 # ────────────────────────────────────────────────────────────
@@ -79,10 +174,17 @@ class HubApp(ctk.CTk):
         self.geometry("430x640")
         self.resizable(False, False)
         self._cfg = load_config()
+        self._api_server = None
+        self._api_thread = None
+        self._api_port = int(self._cfg.get("api_port", 8765))
+        self._api_running = False
+        self._last_action = "Žádná akce ještě nebyla spuštěna"
         # Načíst theme preference
         theme = self._cfg.get("theme", "Dark")
         ctk.set_appearance_mode(theme)
         self._build_ui()
+        if self._cfg.get("api_enabled", True):
+            self.after(500, self._start_api_server)
         # Kontrola aktualizací 1 s po startu (UI musí být připravené)
         self.after(1000, lambda: threading.Thread(
             target=_check_updates, args=(self,), daemon=True).start())
@@ -135,6 +237,49 @@ class HubApp(ctk.CTk):
             height=50, font=icon_font(20),
             fg_color="#7ba3b3", hover_color="#6b8a99", state="disabled")
         self._btn_cancel.grid(row=0, column=1)
+
+        # ── STAVOVÝ PANEL ────────────────────────────────────
+        self._div(sc)
+        self._h(sc, "done", "Stavový panel")
+        status_card = ctk.CTkFrame(sc)
+        status_card.pack(fill="x", pady=(0, 8))
+        status_card.columnconfigure((0, 2), weight=1)
+
+        self._lbl_clock = ctk.CTkLabel(status_card, text="⏰ --:--", font=ctk.CTkFont(size=13, weight="bold"))
+        self._lbl_clock.grid(row=0, column=0, sticky="w", padx=14, pady=(10, 4))
+        self._lbl_ram = ctk.CTkLabel(status_card, text="RAM: --", font=ctk.CTkFont(size=12))
+        self._lbl_ram.grid(row=0, column=1, sticky="e", padx=14, pady=(10, 4))
+        self._lbl_wifi = ctk.CTkLabel(status_card, text="Wi‑Fi: lokálně", font=ctk.CTkFont(size=12))
+        self._lbl_wifi.grid(row=1, column=0, sticky="w", padx=14, pady=(0, 4))
+        self._lbl_api = ctk.CTkLabel(status_card, text="API: vypnuto", font=ctk.CTkFont(size=12))
+        self._lbl_api.grid(row=1, column=1, sticky="e", padx=14, pady=(0, 8))
+        self._lbl_last_action = ctk.CTkLabel(status_card, text=self._last_action, wraplength=360,
+                                             justify="left", font=ctk.CTkFont(size=11))
+        self._lbl_last_action.grid(row=2, column=0, columnspan=2, sticky="w", padx=14, pady=(0, 10))
+        self._refresh_status_panel()
+
+        # ── API PRO TELEFON ───────────────────────────────────
+        self._div(sc)
+        self._h(sc, "settings", "API pro telefon")
+        api_card = ctk.CTkFrame(sc)
+        api_card.pack(fill="x", pady=(0, 8))
+        ctk.CTkLabel(api_card, text="Ovládej hub z telefonu přes lokální síť.",
+                     font=ctk.CTkFont(size=12)).pack(anchor="w", padx=14, pady=(10, 4))
+        self._api_switch = ctk.CTkSwitch(api_card, text="Povolit API na startu",
+                                         command=self._toggle_api_setting)
+        self._api_switch.pack(anchor="w", padx=14, pady=(0, 6))
+        self._api_switch.select() if self._cfg.get("api_enabled", True) else self._api_switch.deselect()
+        port_row = ctk.CTkFrame(api_card, fg_color="transparent")
+        port_row.pack(fill="x", padx=14, pady=(0, 8))
+        ctk.CTkLabel(port_row, text="Port:", font=ctk.CTkFont(size=12)).pack(side="left")
+        self._entry_api_port = ctk.CTkEntry(port_row, width=80, font=ctk.CTkFont(size=11))
+        self._entry_api_port.pack(side="left", padx=(8, 0))
+        self._entry_api_port.insert(0, str(self._cfg.get("api_port", 8765)))
+        self._btn_api = ctk.CTkButton(api_card, text="Spustit API", command=self._toggle_api_server,
+                                      height=34, font=ctk.CTkFont(size=12))
+        self._btn_api.pack(fill="x", padx=14, pady=(0, 10))
+        if self._api_running:
+            self._btn_api.configure(text="Zastavit API")
 
         # ── DALŠÍ FUNKCE ────────────────────────────────────
         self._div(sc)
@@ -267,6 +412,77 @@ class HubApp(ctk.CTk):
     def _status(self, msg, color=C_MUTED, icon_key="done"):
         self._icon_status.configure(text=ICONS[icon_key], text_color=color)
         self._lbl_status.configure(text=msg, text_color=color)
+        self._last_action = msg
+        if hasattr(self, "_lbl_last_action"):
+            self._lbl_last_action.configure(text=msg)
+
+    def _refresh_status_panel(self):
+        now = datetime.now().strftime("%H:%M:%S")
+        if hasattr(self, "_lbl_clock"):
+            self._lbl_clock.configure(text=f"⏰ {now}")
+        if hasattr(self, "_lbl_ram"):
+            if psutil is not None:
+                try:
+                    mem = psutil.virtual_memory().percent
+                    self._lbl_ram.configure(text=f"RAM: {mem}%")
+                except Exception:
+                    self._lbl_ram.configure(text="RAM: n/a")
+            else:
+                self._lbl_ram.configure(text="RAM: n/a")
+        if hasattr(self, "_lbl_wifi"):
+            self._lbl_wifi.configure(text="Wi‑Fi: lokálně")
+        if hasattr(self, "_lbl_api"):
+            if self._api_running:
+                self._lbl_api.configure(text=f"API: {self._get_api_url()}")
+            else:
+                self._lbl_api.configure(text="API: vypnuto")
+        self.after(1000, self._refresh_status_panel)
+
+    def _get_api_url(self):
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.connect(("8.8.8.8", 80))
+                host = s.getsockname()[0]
+        except Exception:
+            host = "127.0.0.1"
+        return f"http://{host}:{self._api_port}"
+
+    def _get_status_payload(self):
+        return {
+            "status": "ok",
+            "sleep_active": self._btn_sleep.cget("state") == "disabled",
+            "api_running": self._api_running,
+            "api_url": self._get_api_url(),
+            "last_action": self._last_action,
+            "version": VERSION,
+        }
+
+    def _render_api_page(self):
+        api_url = self._get_api_url()
+        return f"""
+        <html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Domácí Hub API</title>
+        <style>body{{font-family:Arial,sans-serif;max-width:420px;margin:24px auto;line-height:1.5}}a{{display:block;padding:10px 12px;margin:8px 0;background:#2f6b8a;color:white;text-decoration:none;border-radius:8px}}h1{{font-size:20px}}small{{color:#666}}</style></head>
+        <body>
+        <h1>Domácí Hub</h1>
+        <p>Ovládej hub přímo z telefonu.</p>
+        <a href='/api/sleep/start'>Spustit večerní režim</a>
+        <a href='/api/sleep/cancel'>Zrušit večerní režim</a>
+        <a href='/api/system/shutdown'>Vypnout PC</a>
+        <a href='/api/system/restart'>Restartovat PC</a>
+        <a href='/api/action/spotify'>Otevřít Spotify</a>
+        <small>API URL: {api_url}</small>
+        </body></html>
+        """
+
+    def _queue_action(self, callback):
+        self.after(0, callback)
+
+    def _run_system_command(self, command, success_msg, fail_msg):
+        result = subprocess.run(command, shell=True, capture_output=True)
+        if result.returncode != 0:
+            self._status(fail_msg, C_ERR, "warning")
+        else:
+            self._status(success_msg, C_OK, "done")
 
     # ── Logika: večerní režim ────────────────────────────────
 
@@ -358,6 +574,55 @@ class HubApp(ctk.CTk):
                 e.insert(0, path)
         return _cb
 
+    def _start_api_server(self):
+        if self._api_server is not None:
+            return
+        try:
+            port = int(self._entry_api_port.get().strip() or self._cfg.get("api_port", 8765))
+        except ValueError:
+            port = int(self._cfg.get("api_port", 8765))
+        self._api_port = port
+        HubApiHandler.app = self
+        self._api_server = ThreadingHTTPServer(("0.0.0.0", port), HubApiHandler)
+        self._api_thread = threading.Thread(target=self._api_server.serve_forever, daemon=True)
+        self._api_thread.start()
+        self._api_running = True
+        self._cfg["api_port"] = port
+        self._cfg["api_enabled"] = True
+        self._btn_api.configure(text="Zastavit API")
+        self._status(f"API spuštěno na {self._get_api_url()}", C_OK, "done")
+
+    def _stop_api_server(self):
+        if self._api_server is None:
+            self._api_running = False
+            self._btn_api.configure(text="Spustit API")
+            return
+        try:
+            self._api_server.shutdown()
+            self._api_server.server_close()
+        except Exception:
+            pass
+        self._api_server = None
+        self._api_thread = None
+        self._api_running = False
+        self._cfg["api_enabled"] = False
+        self._btn_api.configure(text="Spustit API")
+        self._status("API zastaveno.", C_WARN, "warning")
+
+    def _toggle_api_server(self):
+        if self._api_running:
+            self._stop_api_server()
+        else:
+            self._start_api_server()
+
+    def _toggle_api_setting(self):
+        self._cfg["api_enabled"] = bool(self._api_switch.get())
+        save_config(self._cfg)
+        if self._cfg["api_enabled"] and not self._api_running:
+            self._start_api_server()
+        elif not self._cfg["api_enabled"] and self._api_running:
+            self._stop_api_server()
+
     def _show_monitors(self):
         mmt = self._entry_mmtool.get().strip()
         if not mmt:
@@ -384,7 +649,16 @@ class HubApp(ctk.CTk):
         self._cfg["dimmer_path"]     = self._entry_dimmer.get().strip()
         self._cfg["mmtool_path"]     = self._entry_mmtool.get().strip()
         self._cfg["disable_display"] = self._entry_display.get().strip() or "DISPLAY1"
+        self._cfg["api_enabled"]     = bool(self._api_switch.get())
+        try:
+            self._cfg["api_port"] = int(self._entry_api_port.get().strip() or 8765)
+        except ValueError:
+            self._cfg["api_port"] = 8765
         ok = save_config(self._cfg)
+        if ok and self._cfg["api_enabled"] and not self._api_running:
+            self._start_api_server()
+        elif ok and not self._cfg["api_enabled"] and self._api_running:
+            self._stop_api_server()
         self._status("Nastavení uloženo." if ok else "Nepodařilo se uložit.",
                      C_OK if ok else C_ERR,
                      "done" if ok else "warning")
@@ -393,4 +667,5 @@ class HubApp(ctk.CTk):
 # ────────────────────────────────────────────────────────────
 if __name__ == "__main__":
     app = HubApp()
+    app.mainloop()
     app.mainloop()
