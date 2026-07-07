@@ -13,3 +13,7 @@ build/
 
 # Dočasné soubory z auto-updatu
 *.new
+
+# IDE a nástroje
+.vscode/
+.claude/
