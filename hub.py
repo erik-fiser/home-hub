@@ -14,7 +14,8 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 from tkinter import filedialog, messagebox, font as tkFont
-from theme import ICONS, COLORS_DARK, COLORS_LIGHT, get_colors, get_color, icon_font, C_ACCENT, C_HEADER, C_OK, C_WARN, C_ERR, C_MUTED
+from theme import ICONS, COLORS_DARK, COLORS_LIGHT, get_colors, get_color, icon_font, C_ACCENT, C_HEADER, C_OK, C_WARN, C_ERR, C_MUTED, MATERIAL_FONT_PATH
+from web_ui import render_page
 try:
     import psutil
 except Exception:
@@ -23,7 +24,7 @@ except Exception:
 # ────────────────────────────────────────────────────────────
 #  VERZE  +  GITHUB – nastav před nahráním na GitHub
 # ────────────────────────────────────────────────────────────
-VERSION       = "2.0.0"
+VERSION       = "2.1.0"
 GITHUB_USER   = "erik-fiser"   # ← GitHub username
 GITHUB_REPO   = "home-hub"    # ← název repozitáře
 GITHUB_BRANCH = "main"
@@ -90,6 +91,10 @@ class HubApiHandler(BaseHTTPRequestHandler):
             self._send_html(self.app._render_api_page())
             return
 
+        if path == "/fonts/material-icons.ttf":
+            self._send_font()
+            return
+
         if path == "/api/status":
             self._send_json(self.app._get_status_payload())
             return
@@ -146,6 +151,20 @@ class HubApiHandler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _send_font(self):
+        try:
+            with open(MATERIAL_FONT_PATH, "rb") as f:
+                data = f.read()
+        except OSError:
+            self._send_text("Font nenalezen", 404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "font/ttf")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "public, max-age=86400")
         self.end_headers()
         self.wfile.write(data)
 
@@ -245,8 +264,11 @@ class HubApp(ctk.CTk):
         status_card.pack(fill="x", pady=(0, 8))
         status_card.columnconfigure((0, 2), weight=1)
 
-        self._lbl_clock = ctk.CTkLabel(status_card, text="⏰ --:--", font=ctk.CTkFont(size=13, weight="bold"))
-        self._lbl_clock.grid(row=0, column=0, sticky="w", padx=14, pady=(10, 4))
+        clock_row = ctk.CTkFrame(status_card, fg_color="transparent")
+        clock_row.grid(row=0, column=0, sticky="w", padx=14, pady=(10, 4))
+        ctk.CTkLabel(clock_row, text=ICONS["schedule"], font=icon_font(14)).pack(side="left", padx=(0, 5))
+        self._lbl_clock = ctk.CTkLabel(clock_row, text="--:--", font=ctk.CTkFont(size=13, weight="bold"))
+        self._lbl_clock.pack(side="left")
         self._lbl_ram = ctk.CTkLabel(status_card, text="RAM: --", font=ctk.CTkFont(size=12))
         self._lbl_ram.grid(row=0, column=1, sticky="e", padx=14, pady=(10, 4))
         self._lbl_wifi = ctk.CTkLabel(status_card, text="Wi‑Fi: lokálně", font=ctk.CTkFont(size=12))
@@ -260,7 +282,7 @@ class HubApp(ctk.CTk):
 
         # ── API PRO TELEFON ───────────────────────────────────
         self._div(sc)
-        self._h(sc, "settings", "API pro telefon")
+        self._h(sc, "api", "API pro telefon")
         api_card = ctk.CTkFrame(sc)
         api_card.pack(fill="x", pady=(0, 8))
         ctk.CTkLabel(api_card, text="Ovládej hub z telefonu přes lokální síť.",
@@ -300,7 +322,7 @@ class HubApp(ctk.CTk):
         btn_colors = get_colors()
         hint_bg = "#2a2a2a" if ctk.get_appearance_mode() == "Dark" else "#f0f0f0"
         hint_text = btn_colors["text_sub"]
-        ctk.CTkButton(sc, text="➕  Sem přidej vlastní tlačítka (viz komentáře v kódu)",
+        ctk.CTkButton(sc, text="Sem přidej vlastní tlačítka (viz komentáře v kódu)",
                       height=42, font=ctk.CTkFont(size=12),
                       fg_color=hint_bg, hover_color=hint_bg,
                       text_color=hint_text,
@@ -419,7 +441,7 @@ class HubApp(ctk.CTk):
     def _refresh_status_panel(self):
         now = datetime.now().strftime("%H:%M:%S")
         if hasattr(self, "_lbl_clock"):
-            self._lbl_clock.configure(text=f"⏰ {now}")
+            self._lbl_clock.configure(text=now)
         if hasattr(self, "_lbl_ram"):
             if psutil is not None:
                 try:
@@ -458,21 +480,7 @@ class HubApp(ctk.CTk):
         }
 
     def _render_api_page(self):
-        api_url = self._get_api_url()
-        return f"""
-        <html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Domácí Hub API</title>
-        <style>body{{font-family:Arial,sans-serif;max-width:420px;margin:24px auto;line-height:1.5}}a{{display:block;padding:10px 12px;margin:8px 0;background:#2f6b8a;color:white;text-decoration:none;border-radius:8px}}h1{{font-size:20px}}small{{color:#666}}</style></head>
-        <body>
-        <h1>Domácí Hub</h1>
-        <p>Ovládej hub přímo z telefonu.</p>
-        <a href='/api/sleep/start'>Spustit večerní režim</a>
-        <a href='/api/sleep/cancel'>Zrušit večerní režim</a>
-        <a href='/api/system/shutdown'>Vypnout PC</a>
-        <a href='/api/system/restart'>Restartovat PC</a>
-        <a href='/api/action/spotify'>Otevřít Spotify</a>
-        <small>API URL: {api_url}</small>
-        </body></html>
-        """
+        return render_page(self._get_api_url(), VERSION)
 
     def _queue_action(self, callback):
         self.after(0, callback)

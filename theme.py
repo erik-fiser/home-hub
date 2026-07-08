@@ -28,40 +28,26 @@ def _load_material_font():
 
 MATERIAL_ICONS_AVAILABLE = _load_material_font()
 
-# Codepoints z Material Icons (Unicode)
-# Fallback na ASCII znaky pokud font není dostupný
-if MATERIAL_ICONS_AVAILABLE:
-    ICONS = {
-        "home":     "",
-        "moon":     "",
-        "settings": "",
-        "save":     "",
-        "done":     "",
-        "block":    "",
-        "search":   "",
-        "folder":   "",
-        "schedule": "",
-        "warning":  "",
-    }
-else:
-    ICONS = {
-        "home":     "🏠",
-        "moon":     "🌙",
-        "settings": "⚙️",
-        "save":     "💾",
-        "done":     "✓",
-        "block":    "⛔",
-        "search":   "🔍",
-        "folder":   "📂",
-        "schedule": "⏱",
-        "warning":  "⚠",
-    }
+# Codepointy z Material Icons – názvy a kódy viz https://fonts.google.com/icons
+# Používají se vždy (font je součástí projektu ve složce fonts/).
+ICONS = {
+    "home":     "",  # home
+    "moon":     "",  # bedtime
+    "settings": "",  # settings
+    "save":     "",  # save
+    "done":     "",  # done
+    "block":    "",  # block
+    "search":   "",  # search
+    "folder":   "",  # folder
+    "schedule": "",  # schedule
+    "warning":  "",  # warning
+    "api":      "",  # api
+    "add":      "",  # add
+}
 
 def icon_font(size: int = 16) -> ctk.CTkFont:
-    """Vrátí CTkFont pro Material Icons (nebo fallback)."""
-    if MATERIAL_ICONS_AVAILABLE:
-        return ctk.CTkFont(family="Material Icons", size=size)
-    return ctk.CTkFont(size=size)
+    """Vrátí CTkFont pro Material Icons."""
+    return ctk.CTkFont(family="Material Icons", size=size)
 
 # ────────────────────────────────────────────────────────────
 #  BAREVNÁ SCHÉMATA
