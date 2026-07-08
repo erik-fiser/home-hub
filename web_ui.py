@@ -9,6 +9,11 @@ podle nastavení telefonu (prefers-color-scheme).
 Úpravy vzhledu: CSS je v bloku <style> níže, obsah stránky v <body>.
 Tlačítka volají API přes fetch(), takže stránka zůstává otevřená
 a výsledek se zobrazí jako oznámení dole (toast).
+
+Ikony: Material Icons – hub servíruje fonts/MaterialIcons-Regular.ttf
+na /fonts/material-icons.ttf, funguje tedy i bez internetu. Ikona se
+vkládá jako <span class="mi">&#xE88A;</span> (kód glyfu). Názvy a kódy
+ikon najdeš na https://fonts.google.com/icons
 """
 
 from theme import COLORS_DARK, COLORS_LIGHT
@@ -35,6 +40,20 @@ _TEMPLATE = """<!DOCTYPE html>
 :root { %%DARK_VARS%% }
 @media (prefers-color-scheme: light) {
   :root { %%LIGHT_VARS%% }
+}
+@font-face {
+  font-family: "Material Icons";
+  src: url("/fonts/material-icons.ttf") format("truetype");
+  font-display: block;
+}
+.mi {
+  font-family: "Material Icons";
+  font-style: normal;
+  font-weight: normal;
+  font-size: 1.25em;
+  line-height: 1;
+  display: inline-block;
+  vertical-align: -0.22em;
 }
 * { margin: 0; padding: 0; box-sizing: border-box; }
 body {
@@ -148,11 +167,11 @@ footer {
 <body>
 
 <header>
-  <h1>🏠 Domácí Hub</h1>
+  <h1><span class="mi">&#xE88A;</span> Domácí Hub</h1><!-- home -->
   <p>Rodinný automatizační panel</p>
 </header>
 
-<h2>✓ Stav</h2>
+<h2><span class="mi">&#xE876;</span> Stav</h2><!-- done -->
 <div class="card">
   <div class="status-row">
     <span class="label">Večerní režim</span>
@@ -161,23 +180,23 @@ footer {
   <div id="last-action">Načítám stav…</div>
 </div>
 
-<h2>🌙 Večerní rutina</h2>
+<h2><span class="mi">&#xEF44;</span> Večerní rutina</h2><!-- bedtime -->
 <div class="card">
-  <button onclick="call('/api/sleep/start', 'Večerní režim spuštěn')">Spustit večerní režim</button>
-  <button class="secondary" onclick="call('/api/sleep/cancel', 'Večerní režim zrušen')">⛔ Zrušit večerní režim</button>
+  <button onclick="call('/api/sleep/start', 'Večerní režim spuštěn')"><span class="mi">&#xEF44;</span> Spustit večerní režim</button><!-- bedtime -->
+  <button class="secondary" onclick="call('/api/sleep/cancel', 'Večerní režim zrušen')"><span class="mi">&#xE14B;</span> Zrušit večerní režim</button><!-- block -->
 </div>
 
-<h2>▶ Aplikace</h2>
+<h2><span class="mi">&#xE5C3;</span> Aplikace</h2><!-- apps -->
 <div class="card">
-  <button onclick="call('/api/action/spotify', 'Spouštím Spotify')">🔊 Spotify</button>
-  <button onclick="call('/api/action/open?target=netflix', 'Otevírám Netflix')">📺 Netflix</button>
-  <button onclick="call('/api/action/open?target=youtube', 'Otevírám YouTube')">▶️ YouTube</button>
+  <button onclick="call('/api/action/spotify', 'Spouštím Spotify')"><span class="mi">&#xE405;</span> Spotify</button><!-- music_note -->
+  <button onclick="call('/api/action/open?target=netflix', 'Otevírám Netflix')"><span class="mi">&#xE02C;</span> Netflix</button><!-- movie -->
+  <button onclick="call('/api/action/open?target=youtube', 'Otevírám YouTube')"><span class="mi">&#xF06A;</span> YouTube</button><!-- smart_display -->
 </div>
 
-<h2>⚙ Systém</h2>
+<h2><span class="mi">&#xE8B8;</span> Systém</h2><!-- settings -->
 <div class="card">
-  <button class="danger" onclick="confirmCall('/api/system/shutdown', 'PC se vypíná', 'Opravdu vypnout PC?')">Vypnout PC</button>
-  <button class="danger" onclick="confirmCall('/api/system/restart', 'PC se restartuje', 'Opravdu restartovat PC?')">Restartovat PC</button>
+  <button class="danger" onclick="confirmCall('/api/system/shutdown', 'PC se vypíná', 'Opravdu vypnout PC?')"><span class="mi">&#xE8AC;</span> Vypnout PC</button><!-- power_settings_new -->
+  <button class="danger" onclick="confirmCall('/api/system/restart', 'PC se restartuje', 'Opravdu restartovat PC?')"><span class="mi">&#xF053;</span> Restartovat PC</button><!-- restart_alt -->
 </div>
 
 <footer id="footer">%%API_URL%% · v%%VERSION%%</footer>

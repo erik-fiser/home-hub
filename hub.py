@@ -14,7 +14,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 from tkinter import filedialog, messagebox, font as tkFont
-from theme import ICONS, COLORS_DARK, COLORS_LIGHT, get_colors, get_color, icon_font, C_ACCENT, C_HEADER, C_OK, C_WARN, C_ERR, C_MUTED
+from theme import ICONS, COLORS_DARK, COLORS_LIGHT, get_colors, get_color, icon_font, C_ACCENT, C_HEADER, C_OK, C_WARN, C_ERR, C_MUTED, MATERIAL_FONT_PATH
 from web_ui import render_page
 try:
     import psutil
@@ -91,6 +91,10 @@ class HubApiHandler(BaseHTTPRequestHandler):
             self._send_html(self.app._render_api_page())
             return
 
+        if path == "/fonts/material-icons.ttf":
+            self._send_font()
+            return
+
         if path == "/api/status":
             self._send_json(self.app._get_status_payload())
             return
@@ -147,6 +151,20 @@ class HubApiHandler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _send_font(self):
+        try:
+            with open(MATERIAL_FONT_PATH, "rb") as f:
+                data = f.read()
+        except OSError:
+            self._send_text("Font nenalezen", 404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "font/ttf")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "public, max-age=86400")
         self.end_headers()
         self.wfile.write(data)
 
