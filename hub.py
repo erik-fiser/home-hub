@@ -16,6 +16,8 @@ from urllib.parse import parse_qs, urlparse
 from tkinter import filedialog, messagebox, font as tkFont
 from theme import ICONS, COLORS_DARK, COLORS_LIGHT, get_colors, get_color, icon_font, C_ACCENT, C_HEADER, C_OK, C_WARN, C_ERR, C_MUTED, MATERIAL_FONT_PATH
 from web_ui import render_page
+import autostart
+from tray import TrayIcon, TRAY_AVAILABLE, apply_window_icon
 try:
     import psutil
 except Exception:
@@ -24,7 +26,7 @@ except Exception:
 # ────────────────────────────────────────────────────────────
 #  VERZE  +  GITHUB – nastav před nahráním na GitHub
 # ────────────────────────────────────────────────────────────
-VERSION       = "2.1.0"
+VERSION       = "2.2.0"
 GITHUB_USER   = "erik-fiser"   # ← GitHub username
 GITHUB_REPO   = "home-hub"    # ← název repozitáře
 GITHUB_BRANCH = "main"
@@ -56,7 +58,8 @@ CONFIG_FILE = os.path.join(BASE_DIR, "hub_config.json")
 def load_config() -> dict:
     d = {"dimmer_path": "", "sleep_minutes": 90,
          "mmtool_path": "", "disable_display": "DISPLAY1",
-         "api_enabled": True, "api_port": 8765}
+         "api_enabled": True, "api_port": 8765,
+         "autostart": False, "minimize_to_tray": True}
     try:
         if os.path.exists(CONFIG_FILE):
             with open(CONFIG_FILE, "r", encoding="utf-8") as f:
@@ -192,12 +195,17 @@ class HubApp(ctk.CTk):
         self.title("Domácí Hub")
         self.geometry("430x640")
         self.resizable(False, False)
+        apply_window_icon(self)
         self._cfg = load_config()
         self._api_server = None
         self._api_thread = None
         self._api_port = int(self._cfg.get("api_port", 8765))
         self._api_running = False
         self._last_action = "Žádná akce ještě nebyla spuštěna"
+        self._tray = TrayIcon(self) if TRAY_AVAILABLE else None
+        # Zavření okna (×) i minimalizace → skrytí do tray (pokud je zapnuto a dostupné)
+        self.protocol("WM_DELETE_WINDOW", self._on_close)
+        self.bind("<Unmap>", self._on_minimize)
         # Načíst theme preference
         theme = self._cfg.get("theme", "Dark")
         ctk.set_appearance_mode(theme)
@@ -222,7 +230,9 @@ class HubApp(ctk.CTk):
                      font=ctk.CTkFont(size=22, weight="bold"),
                      text_color=get_colors()["text_main"]).pack(side="left")
         ctk.CTkLabel(hdr, text="Rodinný automatizační panel",
-                     font=ctk.CTkFont(size=11), text_color=get_colors()["text_sub"]).pack(pady=(0, 14))
+                     font=ctk.CTkFont(size=11), text_color=get_colors()["text_sub"]).pack(pady=(0, 12))
+        ctk.CTkFrame(hdr, height=3, fg_color=get_color("accent"),
+                     corner_radius=0).pack(fill="x")
 
         sc = ctk.CTkScrollableFrame(self, fg_color="transparent")
         sc.pack(fill="both", expand=True, padx=16, pady=12)
@@ -230,7 +240,8 @@ class HubApp(ctk.CTk):
         # ── VEČERNÍ RUTINA ────────────────────────────────────
         self._h(sc, "moon", "Večerní rutina")
 
-        card = ctk.CTkFrame(sc)
+        card = ctk.CTkFrame(sc, corner_radius=14, border_width=1,
+                            border_color=get_color("divider"))
         card.pack(fill="x", pady=(0, 8))
         self._lbl_timer = ctk.CTkLabel(
             card, text=f"Vypnout PC za: {self._cfg['sleep_minutes']} min",
@@ -246,21 +257,22 @@ class HubApp(ctk.CTk):
         row.columnconfigure(0, weight=1)
         self._btn_sleep = ctk.CTkButton(
             row, text="Spustit večerní režim", command=self._start_sleep,
-            height=50, font=ctk.CTkFont(size=14, weight="bold"),
+            height=50, corner_radius=12, font=ctk.CTkFont(size=14, weight="bold"),
             fg_color="#7ba3b3" if ctk.get_appearance_mode() == "Dark" else "#ffffff",
             text_color="#ffffff" if ctk.get_appearance_mode() == "Dark" else "#1a1a1a",
             hover_color="#6b8a99" if ctk.get_appearance_mode() == "Dark" else "#e0e0e0")
         self._btn_sleep.grid(row=0, column=0, sticky="ew", padx=(0, 6))
         self._btn_cancel = ctk.CTkButton(
             row, text=ICONS["block"], width=52, command=self._cancel_timer,
-            height=50, font=icon_font(20),
+            height=50, corner_radius=12, font=icon_font(20),
             fg_color="#7ba3b3", hover_color="#6b8a99", state="disabled")
         self._btn_cancel.grid(row=0, column=1)
 
         # ── STAVOVÝ PANEL ────────────────────────────────────
         self._div(sc)
         self._h(sc, "done", "Stavový panel")
-        status_card = ctk.CTkFrame(sc)
+        status_card = ctk.CTkFrame(sc, corner_radius=14, border_width=1,
+                                   border_color=get_color("divider"))
         status_card.pack(fill="x", pady=(0, 8))
         status_card.columnconfigure((0, 2), weight=1)
 
@@ -283,7 +295,8 @@ class HubApp(ctk.CTk):
         # ── API PRO TELEFON ───────────────────────────────────
         self._div(sc)
         self._h(sc, "api", "API pro telefon")
-        api_card = ctk.CTkFrame(sc)
+        api_card = ctk.CTkFrame(sc, corner_radius=14, border_width=1,
+                                border_color=get_color("divider"))
         api_card.pack(fill="x", pady=(0, 8))
         ctk.CTkLabel(api_card, text="Ovládej hub z telefonu přes lokální síť.",
                      font=ctk.CTkFont(size=12)).pack(anchor="w", padx=14, pady=(10, 4))
@@ -333,7 +346,8 @@ class HubApp(ctk.CTk):
         self._div(sc)
         self._h(sc, "settings", "Nastavení")
 
-        cfg_card = ctk.CTkFrame(sc)
+        cfg_card = ctk.CTkFrame(sc, corner_radius=14, border_width=1,
+                                border_color=get_color("divider"))
         cfg_card.pack(fill="x", pady=(0, 8))
 
         self._entry_dimmer  = self._path_row(cfg_card, "Cesta k Dimmer.exe:",
@@ -363,6 +377,32 @@ class HubApp(ctk.CTk):
         current_mode = "Dark" if ctk.get_appearance_mode() == "Dark" else "Light"
         self._theme_toggle.set(current_mode)
         self._theme_toggle.pack(fill="x")
+
+        # Chování aplikace – autostart + tray
+        behavior_frame = ctk.CTkFrame(cfg_card, fg_color="transparent")
+        behavior_frame.pack(fill="x", padx=14, pady=(14, 8))
+        ctk.CTkLabel(behavior_frame, text="Chování aplikace:",
+                     font=ctk.CTkFont(size=12)).pack(anchor="w", pady=(0, 4))
+
+        self._switch_autostart = ctk.CTkSwitch(
+            behavior_frame, text="Spustit automaticky při startu Windows",
+            font=ctk.CTkFont(size=12), command=self._toggle_autostart)
+        self._switch_autostart.pack(anchor="w", pady=(0, 6))
+        self._switch_autostart.select() if autostart.is_enabled() else self._switch_autostart.deselect()
+        if not autostart.WINREG_AVAILABLE:
+            self._switch_autostart.configure(state="disabled")
+
+        self._switch_tray = ctk.CTkSwitch(
+            behavior_frame, text="Zavřít okno = skrýt do tray (neukončit)",
+            font=ctk.CTkFont(size=12), command=self._toggle_minimize_to_tray)
+        self._switch_tray.pack(anchor="w")
+        if TRAY_AVAILABLE:
+            self._switch_tray.select() if self._cfg.get("minimize_to_tray", True) else self._switch_tray.deselect()
+        else:
+            self._switch_tray.deselect()
+            self._switch_tray.configure(
+                state="disabled",
+                text="Skrytí do tray – chybí knihovny pystray/pillow")
 
         save_row = ctk.CTkFrame(cfg_card, fg_color="transparent")
         save_row.pack(fill="x", padx=14, pady=(4, 14))
@@ -400,7 +440,7 @@ class HubApp(ctk.CTk):
 
     def _btn(self, p, text, cmd):
         """Přidá standardní tlačítko – používej v sekci Další funkce."""
-        ctk.CTkButton(p, text=text, command=cmd,
+        ctk.CTkButton(p, text=text, command=cmd, corner_radius=10,
                       height=42, font=ctk.CTkFont(size=13)).pack(fill="x", pady=(0, 6))
 
     def _path_row(self, parent, label, value, placeholder, btn_cmd,
@@ -544,6 +584,40 @@ class HubApp(ctk.CTk):
         self._btn_cancel.configure(state="disabled")
         self._status("Časovač zrušen – monitor probuzen.", C_WARN, "warning")
 
+    # ── Logika: tray a minimalizace ──────────────────────────
+
+    def _on_close(self):
+        """Zavření okna (×) – skrytí do tray, nebo úplný konec, podle nastavení."""
+        if self._cfg.get("minimize_to_tray", True) and self._tray is not None:
+            self._minimize_to_tray()
+        else:
+            self._quit_app()
+
+    def _on_minimize(self, event):
+        """Kliknutí na minimalizaci (_) – schová okno do tray místo na hlavní panel."""
+        if self.state() != "iconic":
+            return
+        if self._cfg.get("minimize_to_tray", True) and self._tray is not None:
+            self.after(0, self._minimize_to_tray)
+
+    def _minimize_to_tray(self):
+        self.withdraw()
+        if not self._tray.running:
+            self._tray.start()
+        self._status("Hub běží na pozadí – ikona v systémové liště.", C_MUTED, "done")
+
+    def _restore_from_tray(self):
+        self.deiconify()
+        self.lift()
+        self.focus_force()
+
+    def _quit_app(self):
+        if self._tray is not None:
+            self._tray.stop()
+        self._stop_api_server()
+        self.destroy()
+        sys.exit(0)
+
     # ── Logika: auto-update ──────────────────────────────────
 
     def _do_update(self, new_ver: str):
@@ -642,6 +716,23 @@ class HubApp(ctk.CTk):
             return
         subprocess.Popen(mmt)
         self._status("MultiMonitorTool otevřen – zjisti číslo MSI monitoru.", C_ACCENT)
+
+    def _toggle_autostart(self):
+        enabled = bool(self._switch_autostart.get())
+        ok = autostart.set_enabled(enabled)
+        if ok:
+            self._cfg["autostart"] = enabled
+            save_config(self._cfg)
+            self._status("Autostart zapnut." if enabled else "Autostart vypnut.",
+                         C_OK, "done")
+        else:
+            # Zápis do registru selhal – vrátit přepínač do původního stavu
+            self._switch_autostart.deselect() if enabled else self._switch_autostart.select()
+            self._status("Nepodařilo se změnit autostart.", C_ERR, "warning")
+
+    def _toggle_minimize_to_tray(self):
+        self._cfg["minimize_to_tray"] = bool(self._switch_tray.get())
+        save_config(self._cfg)
 
     def _toggle_theme(self, value):
         mode = "Dark" if "Dark" in value else "Light"
