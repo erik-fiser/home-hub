@@ -18,15 +18,10 @@ ikon najdeš na https://fonts.google.com/icons
 
 from theme import COLORS_DARK, COLORS_LIGHT
 
-# Barvy pozadí a karet – jen pro web (desktopová apka je řeší přes customtkinter)
-_WEB_DARK = {"bg": "#121212", "card": "#1e1e1e", "accent_hover": "#6b8a99"}
-_WEB_LIGHT = {"bg": "#fafafa", "card": "#ffffff", "accent_hover": "#6b8a99"}
 
-
-def _css_vars(colors: dict, extra: dict) -> str:
+def _css_vars(colors: dict) -> str:
     """Převede slovník barev na CSS proměnné: {'text_main': '#fff'} → '--text-main:#fff;'"""
-    merged = {**colors, **extra}
-    return "".join(f"--{k.replace('_', '-')}:{v};" for k, v in merged.items())
+    return "".join(f"--{k.replace('_', '-')}:{v};" for k, v in colors.items())
 
 
 _TEMPLATE = """<!DOCTYPE html>
@@ -34,7 +29,7 @@ _TEMPLATE = """<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#1a1a1a">
+<meta name="theme-color" content="#14151a">
 <title>Domácí Hub</title>
 <style>
 :root { %%DARK_VARS%% }
@@ -66,28 +61,44 @@ body {
   line-height: 1.5;
 }
 header {
-  background: var(--header);
+  background: var(--bg);
   margin: 0 -16px;
-  padding: 22px 16px 16px;
+  padding: 26px 16px 18px;
   text-align: center;
-  border-bottom: 2px solid var(--divider);
+  border-bottom: 1px solid var(--divider);
 }
-header h1 { font-size: 22px; font-weight: 700; }
-header p  { font-size: 12px; color: var(--text-sub); margin-top: 2px; }
+header .chip {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  margin-right: 4px;
+}
+header .chip .mi { color: #fff; font-size: 1.05em; }
+header h1 { font-size: 20px; font-weight: 700; display: inline-flex; align-items: center; gap: 8px; justify-content: center; }
+header p  { font-size: 12px; color: var(--text-sub); margin-top: 6px; }
 
 h2 {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 700;
-  margin: 22px 0 8px;
+  margin: 26px 0 10px;
   display: flex;
   align-items: center;
   gap: 6px;
+  color: var(--text-main);
 }
+h2 .mi { color: var(--accent); font-size: 1.15em; }
 .card {
-  background: var(--card);
-  border-radius: 12px;
-  padding: 14px;
-  border: 1px solid var(--divider);
+  background: var(--surface);
+  border-radius: 16px;
+  padding: 16px;
+}
+@media (prefers-color-scheme: light) {
+  .card { box-shadow: 0 1px 2px rgba(15,23,42,.06), 0 1px 8px rgba(15,23,42,.05); }
 }
 button {
   display: block;
@@ -100,16 +111,15 @@ button {
   color: #ffffff;
   background: var(--accent);
   border: none;
-  border-radius: 10px;
+  border-radius: 12px;
   cursor: pointer;
   transition: background .15s, transform .05s;
 }
 button:hover  { background: var(--accent-hover); }
 button:active { transform: scale(.98); }
 button.secondary {
-  background: transparent;
+  background: var(--surface-alt);
   color: var(--text-main);
-  border: 1px solid var(--divider);
 }
 button.secondary:hover { background: var(--divider); }
 button.danger { background: var(--err); }
@@ -127,7 +137,7 @@ button:last-child { margin-bottom: 0; }
   font-weight: 600;
   padding: 1px 10px;
   border-radius: 99px;
-  background: var(--divider);
+  background: var(--surface-alt);
   color: var(--text-sub);
 }
 .badge.on { background: var(--ok); color: #fff; }
@@ -149,10 +159,10 @@ footer {
   left: 50%;
   bottom: 24px;
   transform: translateX(-50%) translateY(80px);
-  background: var(--card);
+  background: var(--surface);
   color: var(--text-main);
   border: 1px solid var(--divider);
-  border-radius: 10px;
+  border-radius: 12px;
   padding: 10px 18px;
   font-size: 13px;
   box-shadow: 0 4px 16px rgba(0,0,0,.35);
@@ -167,7 +177,7 @@ footer {
 <body>
 
 <header>
-  <h1><span class="mi">&#xE88A;</span> Domácí Hub</h1><!-- home -->
+  <h1><span class="chip"><span class="mi">&#xE88A;</span></span> Domácí Hub</h1><!-- home -->
   <p>Rodinný automatizační panel</p>
 </header>
 
@@ -184,13 +194,6 @@ footer {
 <div class="card">
   <button onclick="call('/api/sleep/start', 'Večerní režim spuštěn')"><span class="mi">&#xEF44;</span> Spustit večerní režim</button><!-- bedtime -->
   <button class="secondary" onclick="call('/api/sleep/cancel', 'Večerní režim zrušen')"><span class="mi">&#xE14B;</span> Zrušit večerní režim</button><!-- block -->
-</div>
-
-<h2><span class="mi">&#xE5C3;</span> Aplikace</h2><!-- apps -->
-<div class="card">
-  <button onclick="call('/api/action/spotify', 'Spouštím Spotify')"><span class="mi">&#xE405;</span> Spotify</button><!-- music_note -->
-  <button onclick="call('/api/action/open?target=netflix', 'Otevírám Netflix')"><span class="mi">&#xE02C;</span> Netflix</button><!-- movie -->
-  <button onclick="call('/api/action/open?target=youtube', 'Otevírám YouTube')"><span class="mi">&#xF06A;</span> YouTube</button><!-- smart_display -->
 </div>
 
 <h2><span class="mi">&#xE8B8;</span> Systém</h2><!-- settings -->
@@ -251,7 +254,7 @@ setInterval(refresh, 5000);
 def render_page(api_url: str, version: str) -> str:
     """Vrátí kompletní HTML stránku webového rozhraní."""
     return (_TEMPLATE
-            .replace("%%DARK_VARS%%", _css_vars(COLORS_DARK, _WEB_DARK))
-            .replace("%%LIGHT_VARS%%", _css_vars(COLORS_LIGHT, _WEB_LIGHT))
+            .replace("%%DARK_VARS%%", _css_vars(COLORS_DARK))
+            .replace("%%LIGHT_VARS%%", _css_vars(COLORS_LIGHT))
             .replace("%%API_URL%%", api_url)
             .replace("%%VERSION%%", version))
