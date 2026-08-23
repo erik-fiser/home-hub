@@ -7,7 +7,6 @@
 - ✅ Python (už máš)
 - GitHub účet (zdarma na github.com)
 - Rainmeter (zdarma na rainmeter.net) – pokud chceš widget na ploše
-- MultiMonitorTool (zdarma na nirsoft.net/utils/multi_monitor_tool.html)
 - Dimmer (tvoje stávající aplikace)
 
 ---
@@ -73,9 +72,6 @@ Uložit a zavřít.
 **Při prvním spuštění:**
 - Jdi do sekce **Nastavení**
 - Nastav cestu k **Dimmer.exe** (📂)
-- Nastav cestu k **MultiMonitorTool.exe** (📂)
-- Zjisti číslo MSI monitoru (🔍 → otevře se MultiMonitorTool → podívej se, který display je MSI)
-- Vyplň `DISPLAY1` nebo `DISPLAY2` podle toho
 - Klikni **💾 Uložit nastavení**
 
 ---
@@ -88,9 +84,7 @@ Uložit a zavřít.
 4. Otevři `DomacíHub.ini` v Notepad a nastav cesty:
    ```ini
    DimmerPath=C:\...cesta k Dimmer.exe...
-   MMToolPath=C:\...cesta k MultiMonitorTool.exe...
    HubExePath=C:\Tools\hub.py
-   DisableDisplay=DISPLAY1       ← nebo DISPLAY2, stejné jako v hubu
    SleepSeconds=5400             ← 90 minut = 5400 sekund
    ```
 5. Rainmeter → pravé kliknutí na ikonu v systray → Manage → Skins → DomacíHub → **Load**
@@ -123,7 +117,7 @@ Na každém dalším PC stačí:
    https://raw.githubusercontent.com/TVOJE-JMENO/domaci-hub/main/hub.py
    ```
 3. Spusť `hub.py` – při startu se **samo zkontroluje a případně aktualizuje**
-4. Nastav lokální cesty v Nastavení (Dimmer, MMTool, display číslo)
+4. Nastav lokální cestu k Dimmer.exe v Nastavení
 5. Volitelně: Rainmeter widget + pravé kliknutí (kroky 6–7)
 
 > `hub_config.json` se **nikdy nesdílí přes GitHub** – každé zařízení má vlastní
@@ -169,8 +163,7 @@ Když přidáš nové tlačítko nebo opravíš chybu:
 ```
 C:\Tools\
 ├── hub.py                ← hlavní aplikace
-├── hub_config.json       ← lokální nastavení (vytvoří se automaticky)
-└── MultiMonitorTool.exe  ← stáhnout z nirsoft.net
+└── hub_config.json       ← lokální nastavení (vytvoří se automaticky)
 
 Dokumenty\Rainmeter\Skins\DomacíHub\
 └── DomacíHub.ini         ← Rainmeter widget
