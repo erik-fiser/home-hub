@@ -29,7 +29,7 @@ except Exception:
 # ────────────────────────────────────────────────────────────
 #  VERZE  +  GITHUB – nastav před nahráním na GitHub
 # ────────────────────────────────────────────────────────────
-VERSION       = "2.2.0"
+VERSION       = "2.3.0"
 GITHUB_USER   = "erik-fiser"   # ← GitHub username
 GITHUB_REPO   = "home-hub"    # ← název repozitáře
 GITHUB_BRANCH = "main"
