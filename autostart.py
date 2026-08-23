@@ -21,14 +21,16 @@ _RUN_NAME = "DomaciHub"
 
 def _command() -> str:
     """Sestaví příkaz pro spuštění – zkompilovaný .exe přímo,
-    .py skript přes pythonw.exe (spustí se bez černého okna konzole)."""
+    .py skript přes pythonw.exe (spustí se bez černého okna konzole).
+    Přidává --minimized, aby aplikace po startu při přihlášení
+    hned skočila do tray a neotravovala oknem na obrazovce."""
     if getattr(sys, "frozen", False):
-        return f'"{sys.executable}"'
+        return f'"{sys.executable}" --minimized'
     pythonw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
     if not os.path.exists(pythonw):
         pythonw = sys.executable
     script = os.path.abspath(sys.argv[0])
-    return f'"{pythonw}" "{script}"'
+    return f'"{pythonw}" "{script}" --minimized'
 
 
 def is_enabled() -> bool:
