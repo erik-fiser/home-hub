@@ -11,13 +11,18 @@
 
 ---
 
-## Krok 1 – Nainstaluj Python knihovnu
+## Krok 1 – Nainstaluj Python knihovny
 
-Otevři příkazový řádek (Win + R → napsat `cmd` → Enter) a napiš:
+Otevři příkazový řádek (Win + R → napsat `cmd` → Enter), přejdi do složky
+s projektem a napiš:
 
 ```
-pip install customtkinter
+pip install -r requirements.txt
 ```
+
+Nainstaluje to customtkinter (UI), psutil, pystray + pillow (tray ikona),
+requests (počasí) a pywinstyles (akrylový efekt okna na Windows 11 –
+na Windows 10 se bez něj hub spustí normálně, jen bez efektu).
 
 ---
 
@@ -70,9 +75,26 @@ Uložit a zavřít.
 3. Případně dvakrát klikni na `hub.py` přímo
 
 **Při prvním spuštění:**
-- Jdi do sekce **Nastavení**
-- Nastav cestu k **Dimmer.exe** (📂)
-- Klikni **💾 Uložit nastavení**
+- Jdi do sekce **Večerní rutina**
+- Nastav cestu k **Dimmer.exe** (📂) a klikni **Uložit cestu**
+
+---
+
+## Přehled rozhraní
+
+Hub je teď rozdělený do pěti stránek (postranní panel vlevo):
+
+- **Přehled** – briefing na zítra (počasí, checklist na ráno), graf
+  teploty přes noc, rychlé akce (spánek za 30 min, ztlumení zvuku)
+- **Večerní rutina** – časovač vypnutí PC + cesta k Dimmer.exe
+- **Počasí** – podrobnější výhled pro nastavené město
+- **Rainmeter** – stav a odkaz na složku se skinem
+- **Nastavení** – API pro telefon, autostart, skrytí do tray
+
+Počasí (Open-Meteo, bez API klíče) je přednastavené na Dambořice.
+Změnit souřadnice nebo položky ranního checklistu jde přímo v
+`hub_config.json` (klíče `weather_lat`, `weather_lon`, `weather_city`,
+`briefing_checklist_items`).
 
 ---
 
@@ -120,8 +142,9 @@ Na každém dalším PC stačí:
 4. Nastav lokální cestu k Dimmer.exe v Nastavení
 5. Volitelně: Rainmeter widget + pravé kliknutí (kroky 6–7)
 
-> `hub_config.json` se **nikdy nesdílí přes GitHub** – každé zařízení má vlastní
-> nastavení (různé cesty, různé display číslo atd.)
+> `hub_config.json`, `weather_cache.json` a `briefing_state.json` se **nikdy
+> nesdílí přes GitHub** – každé zařízení má vlastní nastavení a lokální data
+> (různé cesty, souřadnice počasí, rozpracovaný checklist atd.)
 
 ---
 
@@ -162,15 +185,20 @@ Když přidáš nové tlačítko nebo opravíš chybu:
 
 ```
 C:\Tools\
-├── hub.py                ← hlavní aplikace
-└── hub_config.json       ← lokální nastavení (vytvoří se automaticky)
+├── hub.py                     ← hlavní aplikace
+├── theme.py, tray.py, autostart.py, web_ui.py
+├── weather_service.py, briefing.py
+├── hub_config.json            ← lokální nastavení (vytvoří se automaticky)
+├── weather_cache.json         ← poslední stažené počasí (automaticky)
+└── briefing_state.json        ← stav ranního checklistu (automaticky)
 
 Dokumenty\Rainmeter\Skins\DomacíHub\
 └── DomacíHub.ini         ← Rainmeter widget
 
-GitHub repozitář (domaci-hub):
-├── hub.py
-├── version.txt
+GitHub repozitář (home-hub):
+├── hub.py, theme.py, tray.py, autostart.py, web_ui.py
+├── weather_service.py, briefing.py
+├── version.txt, requirements.txt
 ├── .gitignore
 ├── DomacíHub.ini
 ├── hub_context_menu.reg
