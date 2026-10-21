@@ -99,6 +99,11 @@ def clock_font(size: int = 46) -> ctk.CTkFont:
     family = _resolved_clock_family or "Segoe UI"
     return ctk.CTkFont(family=family, size=size, weight="normal")
 
+
+def body_family() -> str:
+    """Rodina písma pro ruční kreslení (CTkCanvas), kde nejde použít CTkFont."""
+    return _resolved_body_family or "Segoe UI"
+
 # ────────────────────────────────────────────────────────────
 #  BAREVNÁ SCHÉMATA
 # ────────────────────────────────────────────────────────────
