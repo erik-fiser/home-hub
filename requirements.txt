@@ -2,3 +2,5 @@ customtkinter
 psutil
 pystray
 pillow
+requests
+pywinstyles

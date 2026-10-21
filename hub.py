@@ -37,6 +37,11 @@ GITHUB_BRANCH = "main"
 _RAW        = f"https://raw.githubusercontent.com/{GITHUB_USER}/{GITHUB_REPO}/{GITHUB_BRANCH}"
 VERSION_URL = f"{_RAW}/version.txt"
 DOWNLOAD_URL= f"{_RAW}/hub.py"
+# Moduly projektu, které auto-update stahuje společně s hub.py – jinak by po
+# aktualizaci mohl nový hub.py importovat modul, který na daném PC ještě
+# neexistuje (nebo je starý). Při přidání nového modulu ho přidej i sem.
+UPDATE_FILES = ["hub.py", "theme.py", "tray.py", "autostart.py", "web_ui.py",
+                "weather_service.py", "briefing.py"]
 
 
 def _check_updates(app: "HubApp") -> None:
@@ -55,13 +60,21 @@ def _check_updates(app: "HubApp") -> None:
 # ────────────────────────────────────────────────────────────
 BASE_DIR    = os.path.dirname(sys.executable if getattr(sys, "frozen", False)
                               else os.path.abspath(__file__))
-CONFIG_FILE = os.path.join(BASE_DIR, "hub_config.json")
+CONFIG_FILE        = os.path.join(BASE_DIR, "hub_config.json")
+WEATHER_CACHE_FILE = os.path.join(BASE_DIR, "weather_cache.json")
+BRIEFING_FILE      = os.path.join(BASE_DIR, "briefing_state.json")
+
+DEFAULT_BRIEFING_ITEMS = ["Svačina pro školu", "Nabít telefon", "Klíče a karty"]
 
 
 def load_config() -> dict:
     d = {"dimmer_path": "", "sleep_minutes": 90,
          "api_enabled": True, "api_port": 8765,
-         "autostart": False, "minimize_to_tray": True}
+         "autostart": False, "minimize_to_tray": True,
+         # Dambořice – ověřeno (mistopisy.cz, wikipedia.org)
+         "weather_lat": 49.0383, "weather_lon": 16.9175,
+         "weather_city": "Dambořice",
+         "briefing_checklist_items": DEFAULT_BRIEFING_ITEMS}
     try:
         if os.path.exists(CONFIG_FILE):
             with open(CONFIG_FILE, "r", encoding="utf-8") as f:
@@ -588,10 +601,11 @@ class HubApp(ctk.CTk):
 
         def _run():
             try:
-                path = os.path.abspath(__file__)
-                tmp  = path + ".new"
-                urllib.request.urlretrieve(DOWNLOAD_URL, tmp)
-                os.replace(tmp, path)
+                for name in UPDATE_FILES:
+                    dest = os.path.join(BASE_DIR, name)
+                    tmp = dest + ".new"
+                    urllib.request.urlretrieve(f"{_RAW}/{name}", tmp)
+                    os.replace(tmp, dest)
                 os.execv(sys.executable, [sys.executable] + sys.argv)
             except Exception as e:
                 self.after(0, lambda: self._status(f"Update selhal: {e}", C_ERR, "warning"))

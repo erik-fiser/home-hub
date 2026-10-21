@@ -4,6 +4,7 @@ Theme & Styling pro Domácí Hub
 
 import os, sys, ctypes
 import customtkinter as ctk
+from tkinter import font as tkFont
 
 # ────────────────────────────────────────────────────────────
 #  MATERIAL ICONS FONT
@@ -31,18 +32,33 @@ MATERIAL_ICONS_AVAILABLE = _load_material_font()
 # Codepointy z Material Icons – názvy a kódy viz https://fonts.google.com/icons
 # Používají se vždy (font je součástí projektu ve složce fonts/).
 ICONS = {
-    "home":     "",  # home
-    "moon":     "",  # bedtime
-    "settings": "",  # settings
-    "save":     "",  # save
-    "done":     "",  # done
-    "block":    "",  # block
-    "search":   "",  # search
-    "folder":   "",  # folder
-    "schedule": "",  # schedule
-    "warning":  "",  # warning
-    "api":      "",  # api
-    "add":      "",  # add
+    "home":           "",  # home
+    "moon":           "",  # bedtime
+    "settings":       "",  # settings
+    "save":           "",  # save
+    "done":           "",  # done
+    "block":          "",  # block
+    "search":         "",  # search
+    "folder":         "",  # folder
+    "schedule":       "",  # schedule
+    "warning":        "",  # warning
+    "api":            "",  # api
+    "add":            "",  # add
+    # Počasí
+    "sun":            "",  # wb_sunny
+    "partly_cloudy":  "",  # wb_cloudy
+    "cloud":          "",  # cloud
+    "fog":            "",  # blur_on
+    "rain":           "",  # grain
+    "snow":           "",  # ac_unit
+    "storm":          "",  # flash_on
+    "wind":           "",  # air
+    "sunrise":        "",  # wb_twilight
+    # Navigace a akce
+    "refresh":        "",  # refresh
+    "calendar":       "",  # calendar_today
+    "widgets":        "",  # widgets (Rainmeter)
+    "volume_off":     "",  # volume_off
 }
 
 def icon_font(size: int = 16) -> ctk.CTkFont:
@@ -50,28 +66,79 @@ def icon_font(size: int = 16) -> ctk.CTkFont:
     return ctk.CTkFont(family="Material Icons", size=size)
 
 # ────────────────────────────────────────────────────────────
+#  PÍSMA (systémová, na Win10 bez Bahnschriftu/Segoe UI Variable
+#  Tk tiše spadne na výchozí písmo – žádná chyba, jen jiný vzhled)
+# ────────────────────────────────────────────────────────────
+
+_CLOCK_FONT_CANDIDATES = ["Bahnschrift SemiLight", "Bahnschrift Light", "Bahnschrift"]
+_BODY_FONT_CANDIDATES = ["Segoe UI Variable", "Segoe UI"]
+
+_resolved_clock_family = None
+_resolved_body_family = None
+
+
+def resolve_fonts() -> None:
+    """Zjistí dostupná písma – musí se volat až PO vytvoření Tk okna."""
+    global _resolved_clock_family, _resolved_body_family
+    try:
+        available = set(tkFont.families())
+    except Exception:
+        available = set()
+    _resolved_clock_family = next((f for f in _CLOCK_FONT_CANDIDATES if f in available),
+                                   "Segoe UI")
+    _resolved_body_family = next((f for f in _BODY_FONT_CANDIDATES if f in available),
+                                  "Segoe UI")
+
+
+def body_font(size: int = 12, weight: str = "normal") -> ctk.CTkFont:
+    family = _resolved_body_family or "Segoe UI"
+    return ctk.CTkFont(family=family, size=size, weight=weight)
+
+
+def clock_font(size: int = 46) -> ctk.CTkFont:
+    family = _resolved_clock_family or "Segoe UI"
+    return ctk.CTkFont(family=family, size=size, weight="normal")
+
+# ────────────────────────────────────────────────────────────
 #  BAREVNÁ SCHÉMATA
 # ────────────────────────────────────────────────────────────
 
+
+def mix(base_hex: str, overlay_hex: str, pct: float) -> str:
+    """Namíchá overlay_hex do base_hex v poměru pct (0-1) jako plnou barvu
+    (simulace průhlednosti bez skutečné alpha – Tk plné barvy nepodporuje)."""
+    b = tuple(int(base_hex[i:i + 2], 16) for i in (1, 3, 5))
+    o = tuple(int(overlay_hex[i:i + 2], 16) for i in (1, 3, 5))
+    r = tuple(round(bb * (1 - pct) + oo * pct) for bb, oo in zip(b, o))
+    return "#%02X%02X%02X" % r
+
+
+_BG_DARK = "#0E1015"
+
 COLORS_DARK = {
-    "accent":       "#4f6ef2",
-    "accent_hover": "#3d59d9",
-    "bg":           "#14151a",
-    "surface":      "#1c1e25",
-    "surface_alt":  "#262933",
-    "header":       "#14151a",
-    "text_main":    "#f3f4f6",
-    "text_sub":     "#9aa0ac",
-    "text_mute":    "#6b7280",
+    "accent":       "#F2A541",
+    "accent_hover": mix("#F2A541", "#000000", 0.15),
+    "frost":        "#7FB2FF",
+    "bg":           _BG_DARK,
+    "surface":      mix(_BG_DARK, "#FFFFFF", 0.07),   # "sklo" – karty
+    "surface_alt":  mix(_BG_DARK, "#FFFFFF", 0.11),   # vstupy, přepínače
+    "header":       _BG_DARK,
+    "text_main":    "#E8EBF0",
+    "text_sub":     "#A9B1BF",
+    "text_mute":    "#737984",
     "ok":           "#22c55e",
     "warn":         "#f59e0b",
     "err":          "#ef4444",
-    "divider":      "#2c2f38",
+    "divider":      mix(_BG_DARK, "#FFFFFF", 0.13),
+    "card_border":  mix(_BG_DARK, "#FFFFFF", 0.13),
+    "bar_cold":     "#7FB2FF",
+    "bar_normal":   mix(_BG_DARK, "#FFFFFF", 0.18),
 }
 
 COLORS_LIGHT = {
     "accent":       "#4f6ef2",
     "accent_hover": "#3d59d9",
+    "frost":        "#2563eb",
     "bg":           "#f4f5f7",
     "surface":      "#ffffff",
     "surface_alt":  "#eceef2",
@@ -83,6 +150,9 @@ COLORS_LIGHT = {
     "warn":         "#d97706",
     "err":          "#dc2626",
     "divider":      "#e4e6ea",
+    "card_border":  "#e4e6ea",
+    "bar_cold":     "#2563eb",
+    "bar_normal":   "#dfe2e7",
 }
 
 # ────────────────────────────────────────────────────────────
@@ -97,6 +167,24 @@ def get_colors():
 def get_color(key):
     """Vrátit konkrétní barvu."""
     return get_colors()[key]
+
+# ────────────────────────────────────────────────────────────
+#  AKRYLOVÉ OKNO (Windows 11) – na Win10 nebo při chybě potichu
+#  pokračuj s plným pozadím, bez pádu aplikace.
+# ────────────────────────────────────────────────────────────
+
+def apply_acrylic(window) -> bool:
+    try:
+        import pywinstyles
+    except Exception:
+        return False
+    for style in ("acrylic", "mica"):
+        try:
+            pywinstyles.apply_style(window, style)
+            return True
+        except Exception:
+            continue
+    return False
 
 # ────────────────────────────────────────────────────────────
 #  SJEDNOCENÉ STYLY WIDGETŮ (aby všechny CTk prvky používaly
@@ -132,6 +220,17 @@ def segmented_colors() -> dict:
 def entry_colors() -> dict:
     c = get_colors()
     return {"fg_color": c["surface_alt"], "border_color": c["divider"], "text_color": c["text_main"]}
+
+def card_colors() -> dict:
+    """'Sklo' karty – o něco světlejší než pozadí, s tenkým světlým okrajem."""
+    c = get_colors()
+    return {"fg_color": c["surface"], "border_width": 1, "border_color": c["card_border"]}
+
+def nav_item_colors(active: bool) -> dict:
+    c = get_colors()
+    if active:
+        return {"fg_color": c["surface_alt"], "hover_color": c["surface_alt"], "text_color": c["accent"]}
+    return {"fg_color": "transparent", "hover_color": c["surface_alt"], "text_color": c["text_sub"]}
 
 # ────────────────────────────────────────────────────────────
 #  INICIALIZACE
