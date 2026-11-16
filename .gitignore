@@ -1,5 +1,7 @@
 # Lokální konfigurace – každé zařízení má vlastní
 hub_config.json
+weather_cache.json
+briefing_state.json
 
 # Python cache
 __pycache__/
