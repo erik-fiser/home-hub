@@ -7,18 +7,21 @@
 ╚══════════════════════════════════════════════════════════╝
 """
 
+import math
 import os
+import re
 import sys
 import threading
 from datetime import datetime, timedelta
 from http.server import ThreadingHTTPServer
 
-from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import (QEasingCurve, QEvent, QObject, QPointF, QRectF, QSize, Qt, QTimer,
+                            QVariantAnimation, Signal)
 from PySide6.QtGui import (QAction, QColor, QFont, QFontDatabase, QIcon, QImage, QIntValidator,
                            QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QPolygonF)
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QFileDialog, QFrame, QGridLayout,
                                QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton, QScrollArea,
-                               QSlider, QStackedWidget, QSystemTrayIcon, QVBoxLayout, QWidget)
+                               QSizePolicy, QSlider, QStackedWidget, QSystemTrayIcon, QVBoxLayout, QWidget)
 from qframelesswindow import AcrylicWindow, TitleBar, TitleBarButton
 from qframelesswindow.utils import toggleMaxState
 import win32con
@@ -572,6 +575,349 @@ class DayTimeline(QWidget):
         p.drawText(pill, Qt.AlignmentFlag.AlignCenter, text)
 
 
+def parse_when(text):
+    try:
+        return datetime.fromisoformat(text)
+    except (TypeError, ValueError):
+        return None
+
+
+def format_when(dt):
+    return f"{dt.day}. {dt.month}. {dt.year} · {dt:%H:%M}"
+
+
+def czech_plural(n, forms):
+    if n == 1:
+        return forms[0]
+    return forms[1] if 2 <= n <= 4 else forms[2]
+
+
+def load_cover(name):
+    path = core.cover_path(name)
+    if path and os.path.exists(path):
+        pm = QPixmap(path)
+        if not pm.isNull():
+            return pm
+    return None
+
+
+def cover_overflow(src, w, h):
+    """O kolik px obrázek po oříznutí na výplň přesahuje rámeček (x, y)."""
+    if src is None or src.isNull():
+        return 0.0, 0.0
+    k = max(w / src.width(), h / src.height())
+    return src.width() * k - w, src.height() * k - h
+
+
+def draw_cover(p: QPainter, src, w, h, focus=(0.5, 0.5)):
+    """Obrázek oříznutý na výplň (jako CSS cover); focus 0–1 určuje viditelný výřez."""
+    if src is not None:
+        dpr = p.device().devicePixelRatioF()
+        scaled = src.scaled(QSize(max(1, round(w * dpr)), max(1, round(h * dpr))),
+                            Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                            Qt.TransformationMode.SmoothTransformation)
+        scaled.setDevicePixelRatio(dpr)
+        sw, sh = scaled.width() / dpr, scaled.height() / dpr
+        p.drawPixmap(QPointF((w - sw) * focus[0], (h - sh) * focus[1]), scaled)
+        return
+
+    bg = QLinearGradient(QPointF(0, 0), QPointF(w, h))
+    bg.setColorAt(0.0, QColor(16, 8, 24))
+    bg.setColorAt(0.5, QColor(70, 12, 18))
+    bg.setColorAt(1.0, QColor(20, 6, 10))
+    p.fillRect(QRectF(0, 0, w, h), bg)
+    p.setPen(QPen(QColor(255, 80, 80, 26), 1))
+    r = 20
+    step_x, step_y = r * 1.5, r * math.sqrt(3)
+    for col in range(-1, int(w / step_x) + 2):
+        for row in range(-1, int(h / step_y) + 2):
+            cx = col * step_x
+            cy = row * step_y + (step_y / 2 if col % 2 else 0)
+            p.drawPolygon(QPolygonF([QPointF(cx + r * math.cos(math.radians(60 * a)),
+                                             cy + r * math.sin(math.radians(60 * a)))
+                                     for a in range(6)]))
+
+
+def timer_focus(t):
+    f = (t or {}).get("focus") or (0.5, 0.5)
+    return (min(1.0, max(0.0, float(f[0]))), min(1.0, max(0.0, float(f[1]))))
+
+
+def cover_thumb(name, w, h, radius=8, focus=(0.5, 0.5)):
+    dpr = QApplication.instance().devicePixelRatio()
+    pm = QPixmap(round(w * dpr), round(h * dpr))
+    pm.setDevicePixelRatio(dpr)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    clip = QPainterPath()
+    clip.addRoundedRect(QRectF(0, 0, w, h), radius, radius)
+    p.setClipPath(clip)
+    draw_cover(p, load_cover(name), w, h, focus)
+    p.end()
+    return pm
+
+
+class CoverView(QWidget):
+    """Horní část karty odpočtu: cover přes celou šířku, dole ztmavený pod názvem.
+    V klidu lehce ztlumený, při hoveru se plynule přiblíží a zesvětlí."""
+
+    RADIUS = 22
+    MAX_ZOOM = 1.06
+    DIM = 0.32
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._src = None
+        self._focus = (0.5, 0.5)
+        self._cache = None
+        self._title = ""
+        self._meta = ""
+        self._hover = 0.0
+        self._anim = QVariantAnimation(self)
+        self._anim.setDuration(260)
+        self._anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._anim.valueChanged.connect(self._on_anim)
+        self.setMinimumHeight(96)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+
+    def set_content(self, src, title, meta, focus=(0.5, 0.5)):
+        self._src, self._title, self._meta, self._focus = src, title, meta, focus
+        self._cache = None
+        self.update()
+
+    def set_hover(self, on):
+        self._anim.stop()
+        self._anim.setStartValue(self._hover)
+        self._anim.setEndValue(1.0 if on else 0.0)
+        self._anim.start()
+
+    def _on_anim(self, value):
+        self._hover = float(value)
+        self.update()
+
+    def paintEvent(self, _e):
+        w, h = self.width(), self.height()
+        # Cover se kreslí ve větším rozlišení, aby byl i přiblížený ostrý.
+        zw, zh = w * self.MAX_ZOOM, h * self.MAX_ZOOM
+        if self._cache is None or self._cache[0] != (w, h):
+            dpr = self.devicePixelRatioF()
+            pm = QPixmap(round(zw * dpr), round(zh * dpr))
+            pm.setDevicePixelRatio(dpr)
+            pm.fill(Qt.GlobalColor.transparent)
+            cp = QPainter(pm)
+            draw_cover(cp, self._src, zw, zh, self._focus)
+            cp.end()
+            self._cache = ((w, h), pm)
+
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        clip = QPainterPath()
+        clip.addRoundedRect(QRectF(0.5, 0.5, w - 1, h + self.RADIUS), self.RADIUS, self.RADIUS)
+        p.setClipPath(clip)
+
+        zoom = 1.0 + (self.MAX_ZOOM - 1.0) * self._hover
+        dw, dh = w * zoom, h * zoom
+        fx, fy = self._focus
+        p.drawPixmap(QRectF((w - dw) * fx, (h - dh) * fy, dw, dh), self._cache[1],
+                     QRectF(self._cache[1].rect()))
+        p.fillRect(QRectF(0, 0, w, h), QColor(0, 0, 0, round(255 * self.DIM * (1 - self._hover))))
+
+        shade = QLinearGradient(QPointF(0, 0), QPointF(0, h))
+        shade.setColorAt(0.0, QColor(10, 11, 15, 40))
+        shade.setColorAt(0.45, QColor(10, 11, 15, 0))
+        shade.setColorAt(1.0, QColor(10, 11, 15, 225))
+        p.fillRect(QRectF(0, 0, w, h), shade)
+
+        pad = 22
+        p.setFont(qfont(12, MEDIUM))
+        p.setPen(QColor(255, 255, 255, 170))
+        p.drawText(QRectF(pad, h - pad - 16, w - 2 * pad, 16),
+                   Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, self._meta)
+        p.setFont(qfont(26 if w > 360 else 21, SEMIBOLD, display=True))
+        p.setPen(QColor(255, 255, 255))
+        title = p.fontMetrics().elidedText(self._title, Qt.TextElideMode.ElideRight, w - 2 * pad)
+        p.drawText(QRectF(pad, h - pad - 16 - 40, w - 2 * pad, 38),
+                   Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom, title)
+
+
+class CoverPicker(QWidget):
+    """Náhled coveru v editoru; tažením myší se posouvá viditelný výřez."""
+
+    changed = Signal(object)
+
+    def __init__(self, w, h, parent=None):
+        super().__init__(parent)
+        self.setFixedSize(w, h)
+        self._src = None
+        self._focus = (0.5, 0.5)
+        self._drag = None
+
+    def set_cover(self, src, focus):
+        self._src, self._focus = src, focus
+        movable = any(o > 0.5 for o in cover_overflow(src, self.width(), self.height()))
+        self.setCursor(Qt.CursorShape.SizeAllCursor if movable else Qt.CursorShape.ArrowCursor)
+        self.setToolTip("Táhni obrázkem pro posun výřezu, dvojklik vycentruje" if movable else "")
+        self.update()
+
+    def focus(self):
+        return self._focus
+
+    def mousePressEvent(self, e):
+        self._drag = (e.position(), self._focus)
+
+    def mouseMoveEvent(self, e):
+        if self._drag is None:
+            return
+        start, (fx, fy) = self._drag
+        ox, oy = cover_overflow(self._src, self.width(), self.height())
+        d = e.position() - start
+        if ox > 0.5:
+            fx = min(1.0, max(0.0, fx - d.x() / ox))
+        if oy > 0.5:
+            fy = min(1.0, max(0.0, fy - d.y() / oy))
+        self._focus = (fx, fy)
+        self.update()
+
+    def mouseReleaseEvent(self, _e):
+        if self._drag is not None:
+            self._drag = None
+            self.changed.emit(self._focus)
+
+    def mouseDoubleClickEvent(self, _e):
+        self._focus = (0.5, 0.5)
+        self.update()
+        self.changed.emit(self._focus)
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        clip = QPainterPath()
+        clip.addRoundedRect(QRectF(self.rect()), 12, 12)
+        p.setClipPath(clip)
+        draw_cover(p, self._src, self.width(), self.height(), self._focus)
+        p.setPen(QPen(QColor(255, 255, 255, 30), 1))
+        p.drawPath(clip)
+
+
+class CountdownWidget(GlassPanel):
+    """Karta odpočtu na přehledu; při více odpočtech se přepíná šipkami."""
+
+    UNITS = (("days", ("den", "dny", "dní")), ("hours", ("hodina", "hodiny", "hodin")),
+             ("mins", ("minuta", "minuty", "minut")), ("secs", ("sekunda", "sekundy", "sekund")))
+
+    def __init__(self, on_edit, parent=None):
+        super().__init__(radius=22, parent=parent)
+        self._timers = []
+        self._idx = 0
+        self._target = None
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        self._cover = CoverView()
+        outer.addWidget(self._cover, 1)
+
+        body = QVBoxLayout()
+        body.setContentsMargins(22, 12, 22, 14)
+        body.setSpacing(6)
+        head = QHBoxLayout()
+        head.setSpacing(8)
+        head.addWidget(icon_label("timer", 15, C["accent"]))
+        head.addWidget(label("Odpočet", 13, C["text_sub"], MEDIUM))
+        head.addStretch()
+        self._btn_prev = GlassButton(icon_key="chevron_left", height=30, px=12)
+        self._btn_prev.clicked.connect(lambda: self._step(-1))
+        self._pos = label("", 11, C["text_mute"])
+        self._btn_next = GlassButton(icon_key="chevron_right", height=30, px=12)
+        self._btn_next.clicked.connect(lambda: self._step(1))
+        edit = GlassButton(icon_key="edit", height=30, px=12)
+        edit.setToolTip("Upravit odpočty")
+        edit.clicked.connect(lambda: on_edit(self.current()))
+        for wdg in (self._btn_prev, self._pos, self._btn_next, edit):
+            head.addWidget(wdg)
+        body.addLayout(head)
+
+        nums = QHBoxLayout()
+        nums.setSpacing(0)
+        self._nums, self._units = {}, {}
+        for i, (key, forms) in enumerate(self.UNITS):
+            if i:
+                sep = label(":", 30, C["text_mute"], display=True)
+                nums.addWidget(sep, 0, Qt.AlignmentFlag.AlignTop)
+            cell = QVBoxLayout()
+            cell.setSpacing(0)
+            num = label("--", 34, C["text_main"], SEMIBOLD, display=True)
+            unit = label(forms[2], 11, C["text_mute"])
+            for lbl in (num, unit):
+                lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                cell.addWidget(lbl)
+            self._nums[key], self._units[key] = num, unit
+            nums.addLayout(cell, 1)
+        body.addLayout(nums)
+        outer.addLayout(body)
+
+        timer = QTimer(self)
+        timer.timeout.connect(self._tick)
+        timer.start(1000)
+
+    def enterEvent(self, e):
+        self._cover.set_hover(True)
+        super().enterEvent(e)
+
+    def leaveEvent(self, e):
+        self._cover.set_hover(False)
+        super().leaveEvent(e)
+
+    def current(self):
+        return self._timers[self._idx] if self._timers else None
+
+    def set_timers(self, timers):
+        now = datetime.now()
+        dated = [(parse_when(t.get("when")), t) for t in timers]
+        dated = sorted((d for d in dated if d[0]), key=lambda d: d[0])
+        self._timers = [t for _, t in dated]
+        upcoming = [i for i, (dt, _) in enumerate(dated) if dt > now]
+        self._idx = upcoming[0] if upcoming else max(0, len(self._timers) - 1)
+        self._show()
+
+    def _step(self, delta):
+        if self._timers:
+            self._idx = (self._idx + delta) % len(self._timers)
+            self._show()
+
+    def _show(self):
+        many = len(self._timers) > 1
+        for wdg in (self._btn_prev, self._pos, self._btn_next):
+            wdg.setVisible(many)
+        t = self.current()
+        if t is None:
+            self._target = None
+            self._cover.set_content(None, "Žádný odpočet", "Přidej ho tužkou vpravo dole")
+        else:
+            self._target = parse_when(t["when"])
+            meta = format_when(self._target)
+            if t.get("venue"):
+                meta += f" · {t['venue']}"
+            self._cover.set_content(load_cover(t.get("cover", "")), t.get("title", ""), meta,
+                                    timer_focus(t))
+            self._pos.setText(f"{self._idx + 1} / {len(self._timers)}")
+        self._tick()
+
+    def _tick(self):
+        if self._target is None:
+            values = dict.fromkeys(self._nums, None)
+        else:
+            total = max(0, int((self._target - datetime.now()).total_seconds()))
+            values = {"days": total // 86400, "hours": total % 86400 // 3600,
+                      "mins": total % 3600 // 60, "secs": total % 60}
+        for key, forms in self.UNITS:
+            v = values[key]
+            self._nums[key].setText("--" if v is None else (str(v) if key == "days" else f"{v:02d}"))
+            self._units[key].setText(forms[2] if v is None else czech_plural(v, forms))
+
+
 class _Bridge(QObject):
     """Přenos výsledků z vedlejších vláken (počasí, API, update) do UI vlákna."""
     call = Signal(object)
@@ -702,6 +1048,7 @@ class HubWindow(AcrylicWindow):
             "overview":  self._build_page_overview(),
             "evening":   self._build_page_evening(),
             "weather":   self._build_page_weather(),
+            "timers":    self._build_page_timers(),
             "rainmeter": self._build_page_rainmeter(),
             "settings":  self._build_page_settings(),
         }
@@ -835,7 +1182,10 @@ class HubWindow(AcrylicWindow):
         grid.setVerticalSpacing(16)
         grid.addWidget(self._build_weather_widget("Zítra"), 0, 0)
         grid.addWidget(self._build_calendar_widget(), 0, 1)
-        grid.addWidget(self._build_chart_widget(), 1, 0, 1, 2)
+        grid.addWidget(self._build_chart_widget(), 1, 0)
+        self._countdown = CountdownWidget(self._edit_countdown)
+        self._countdown.set_timers(self._cfg.get("countdowns", []))
+        grid.addWidget(self._countdown, 1, 1)
         grid.addLayout(self._build_quick_actions(), 2, 0, 1, 2)
         grid.setColumnStretch(0, 3)
         grid.setColumnStretch(1, 2)
@@ -1110,6 +1460,214 @@ class HubWindow(AcrylicWindow):
         lay.addWidget(save, 0, Qt.AlignmentFlag.AlignRight)
         lay.addStretch()
         return scroll
+
+    # ── Stránka: Odpočty ─────────────────────────────────────
+
+    def _build_page_timers(self):
+        scroll, lay = self._page_container()
+
+        lst, ll, _ = self._card("timer", "Odpočty")
+        self._timer_rows = QVBoxLayout()
+        self._timer_rows.setSpacing(8)
+        ll.addLayout(self._timer_rows)
+        lay.addWidget(lst)
+
+        form, fl, head = self._card("edit", "Editor")
+        self._form_mode = label("", 11, C["text_mute"])
+        head.addWidget(self._form_mode)
+        fields = QGridLayout()
+        fields.setHorizontalSpacing(16)
+        fields.setVerticalSpacing(10)
+        self._in_title = self._line_edit(placeholder="Avengers: Doomsday")
+        self._in_venue = self._line_edit(placeholder="Olympia")
+        self._in_when = self._line_edit(placeholder="17.12.2026 21:00")
+        for row, (name, edit) in enumerate((("Název", self._in_title), ("Místo", self._in_venue),
+                                            ("Datum a čas", self._in_when))):
+            fields.addWidget(label(name, 13, C["text_main"], MEDIUM), row, 0)
+            fields.addWidget(edit, row, 1)
+        fields.addWidget(label("Cover", 13, C["text_main"], MEDIUM), 3, 0,
+                         Qt.AlignmentFlag.AlignTop)
+        cover_row = QHBoxLayout()
+        cover_row.setSpacing(10)
+        self._cover_preview = CoverPicker(320, 150)
+        self._cover_preview.changed.connect(self._on_focus_changed)
+        cover_row.addWidget(self._cover_preview)
+        cover_btns = QVBoxLayout()
+        cover_btns.setSpacing(8)
+        pick = GlassButton("Vybrat obrázek", icon_key="image", height=36, px=12)
+        pick.clicked.connect(self._pick_cover)
+        drop = GlassButton("Odebrat", icon_key="block", height=36, px=12)
+        drop.clicked.connect(lambda: self._set_form_cover(""))
+        cover_btns.addWidget(pick)
+        cover_btns.addWidget(drop)
+        cover_btns.addStretch()
+        cover_btns.addWidget(label("Táhni obrázkem pro posun výřezu,\ndvojklik ho vycentruje.",
+                                   11, C["text_mute"]))
+        cover_row.addLayout(cover_btns)
+        cover_row.addStretch()
+        fields.addLayout(cover_row, 3, 1)
+        url_row = QHBoxLayout()
+        url_row.setSpacing(10)
+        self._in_cover_url = self._line_edit(placeholder="nebo vlož odkaz na obrázek z webu…")
+        self._in_cover_url.returnPressed.connect(self._download_cover)
+        self._btn_cover_url = GlassButton("Stáhnout", icon_key="refresh", height=40, px=12)
+        self._btn_cover_url.clicked.connect(self._download_cover)
+        url_row.addWidget(self._in_cover_url, 1)
+        url_row.addWidget(self._btn_cover_url)
+        fields.addLayout(url_row, 4, 1)
+        fields.setColumnStretch(1, 1)
+        fl.addLayout(fields)
+
+        btns = QHBoxLayout()
+        new = GlassButton("Nový odpočet", icon_key="add", height=42)
+        new.clicked.connect(lambda: self._load_form(None))
+        save = GlassButton("Uložit odpočet", tint=ACCENT, height=42, weight=SEMIBOLD,
+                           icon_key="save")
+        save.clicked.connect(self._save_countdown)
+        btns.addWidget(new)
+        btns.addStretch()
+        btns.addWidget(save)
+        fl.addLayout(btns)
+        lay.addWidget(form)
+        lay.addStretch()
+
+        self._load_form(None)
+        self._rebuild_timer_rows()
+        return scroll
+
+    def _rebuild_timer_rows(self):
+        while self._timer_rows.count():
+            old = self._timer_rows.takeAt(0).widget()
+            old.hide()
+            old.deleteLater()
+        timers = self._cfg.get("countdowns", [])
+        if not timers:
+            self._timer_rows.addWidget(label("Zatím žádný odpočet.", 12, C["text_mute"]))
+        for t in timers:
+            row = QFrame()
+            row.setObjectName("inset")
+            rl = QHBoxLayout(row)
+            rl.setContentsMargins(10, 8, 10, 8)
+            rl.setSpacing(12)
+            thumb = QLabel()
+            thumb.setPixmap(cover_thumb(t.get("cover", ""), 80, 45, focus=timer_focus(t)))
+            rl.addWidget(thumb)
+            texts = QVBoxLayout()
+            texts.setSpacing(1)
+            texts.addWidget(label(t.get("title", ""), 13, C["text_main"], MEDIUM))
+            when = parse_when(t.get("when"))
+            meta = format_when(when) if when else "neplatné datum"
+            if t.get("venue"):
+                meta += f" · {t['venue']}"
+            texts.addWidget(label(meta, 11, C["text_mute"]))
+            rl.addLayout(texts, 1)
+            edit = GlassButton(icon_key="edit", height=32, px=12)
+            edit.setToolTip("Upravit")
+            edit.clicked.connect(lambda _=False, t=t: self._load_form(t))
+            delete = GlassButton(icon_key="delete", height=32, px=12)
+            delete.setToolTip("Smazat")
+            delete.clicked.connect(lambda _=False, t=t: self._delete_countdown(t))
+            rl.addWidget(edit)
+            rl.addWidget(delete)
+            self._timer_rows.addWidget(row)
+
+    def _load_form(self, t):
+        self._editing = t
+        self._form_mode.setText("Úprava" if t else "Nový")
+        when = parse_when(t.get("when")) if t else None
+        self._in_title.setText(t.get("title", "") if t else "")
+        self._in_venue.setText(t.get("venue", "") if t else "")
+        self._in_when.setText(when.strftime("%d.%m.%Y %H:%M") if when else "")
+        self._set_form_cover(t.get("cover", "") if t else "", timer_focus(t))
+        self._in_cover_url.clear()
+
+    def _set_form_cover(self, name, focus=(0.5, 0.5)):
+        self._form_cover = name
+        self._form_focus = focus
+        self._cover_preview.set_cover(load_cover(name), focus)
+
+    def _on_focus_changed(self, focus):
+        self._form_focus = focus
+
+    def _pick_cover(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Vyber cover", "",
+                                              "Obrázky (*.png *.jpg *.jpeg *.webp *.bmp)")
+        if not path:
+            return
+        if QPixmap(path).isNull():
+            self._status("Obrázek se nepodařilo načíst.", C["err"], "warning")
+            return
+        try:
+            self._set_form_cover(core.import_cover(path))
+        except OSError:
+            self._status("Obrázek se nepodařilo zkopírovat.", C["err"], "warning")
+
+    def _download_cover(self):
+        url = self._in_cover_url.text().strip()
+        if not url:
+            return
+        self._btn_cover_url.setEnabled(False)
+        self._status("Stahuji obrázek…", C["text_mute"], "refresh")
+
+        def work():
+            try:
+                name, err = core.download_cover(url), None
+            except ValueError as e:
+                name, err = None, str(e)
+            except OSError as e:
+                name, err = None, f"Stažení selhalo ({getattr(e, 'reason', e)})"
+            self._bridge.call.emit(lambda: finish(name, err))
+
+        def finish(name, err):
+            self._btn_cover_url.setEnabled(True)
+            if err or load_cover(name) is None:
+                self._status(err or "Obrázek se nepodařilo načíst.", C["err"], "warning")
+                return
+            self._set_form_cover(name)
+            self._in_cover_url.clear()
+            self._status("Obrázek stažen – ulož odpočet.", C["ok"], "done")
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _save_countdown(self):
+        title = self._in_title.text().strip()
+        raw = re.sub(r"\s*\.\s*", ".", self._in_when.text().strip())
+        try:
+            when = datetime.strptime(raw, "%d.%m.%Y %H:%M")
+        except ValueError:
+            self._status("Datum zadej jako 17.12.2026 21:00.", C["err"], "warning")
+            return
+        if not title:
+            self._status("Vyplň název odpočtu.", C["err"], "warning")
+            return
+        entry = {"title": title, "venue": self._in_venue.text().strip(),
+                 "when": when.isoformat(timespec="minutes"), "cover": self._form_cover,
+                 "focus": [round(v, 3) for v in self._form_focus]}
+        timers = self._cfg.setdefault("countdowns", [])
+        if any(t is self._editing for t in timers):
+            self._editing.update(entry)
+        else:
+            timers.append(entry)
+        self._persist_countdowns(f"Odpočet „{title}“ uložen.")
+        self._load_form(None)
+
+    def _delete_countdown(self, t):
+        self._cfg["countdowns"].remove(t)
+        if self._editing is t:
+            self._load_form(None)
+        self._persist_countdowns(f"Odpočet „{t.get('title', '')}“ smazán.")
+
+    def _persist_countdowns(self, msg):
+        if core.save_config(self._cfg):
+            self._status(msg, C["ok"], "done")
+        else:
+            self._status("Nepodařilo se uložit.", C["err"], "warning")
+        self._rebuild_timer_rows()
+        self._countdown.set_timers(self._cfg["countdowns"])
+
+    def _edit_countdown(self, t):
+        self._load_form(t)
+        self._set_active("timers")
 
     # ── Hodiny ───────────────────────────────────────────────
 

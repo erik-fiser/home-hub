@@ -3,9 +3,11 @@ Sdílená logika Domácího Hubu bez UI – konfigurace, systémové akce,
 HTTP API pro telefon a auto-update. Používá ji Qt verze (hub_qt.py).
 """
 
+import copy
 import ctypes
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -19,7 +21,7 @@ from theme import MATERIAL_FONT_PATH
 # ────────────────────────────────────────────────────────────
 #  VERZE  +  GITHUB
 # ────────────────────────────────────────────────────────────
-VERSION       = "2.4.0"
+VERSION       = "2.5.0"
 GITHUB_USER   = "erik-fiser"
 GITHUB_REPO   = "home-hub"
 GITHUB_BRANCH = "main"
@@ -42,6 +44,7 @@ WEATHER_CACHE_FILE = os.path.join(BASE_DIR, "weather_cache.json")
 RAINMETER_SKIN_DIR = os.path.join(os.path.expanduser("~"), "Documents",
                                   "Rainmeter", "Skins", "DomacíHub")
 RAINMETER_INI      = os.path.join(BASE_DIR, "DomacíHub.ini")
+COVERS_DIR         = os.path.join(BASE_DIR, "covers")
 
 DEFAULT_CONFIG = {
     "dimmer_path": "", "sleep_minutes": 90,
@@ -49,11 +52,15 @@ DEFAULT_CONFIG = {
     "autostart": False, "minimize_to_tray": True,
     # Dambořice – ověřeno (mistopisy.cz, wikipedia.org)
     "weather_lat": 49.0383, "weather_lon": 16.9175, "weather_city": "Dambořice",
+    "countdowns": [
+        {"title": "Avengers: Doomsday", "venue": "Olympia",
+         "when": "2026-12-17T21:00", "cover": ""},
+    ],
 }
 
 
 def load_config() -> dict:
-    cfg = dict(DEFAULT_CONFIG)
+    cfg = copy.deepcopy(DEFAULT_CONFIG)
     try:
         if os.path.exists(CONFIG_FILE):
             with open(CONFIG_FILE, "r", encoding="utf-8") as f:
@@ -61,6 +68,42 @@ def load_config() -> dict:
     except Exception:
         pass
     return cfg
+
+
+def import_cover(path: str) -> str:
+    """Zkopíruje obrázek do složky covers/, aby přežil kopírování hubu na jiné PC."""
+    os.makedirs(COVERS_DIR, exist_ok=True)
+    base, ext = os.path.splitext(os.path.basename(path))
+    name = f"{base}_{datetime.now():%Y%m%d%H%M%S}{ext.lower()}"
+    shutil.copyfile(path, os.path.join(COVERS_DIR, name))
+    return name
+
+
+COVER_EXTS = {b"\x89PNG": ".png", b"\xff\xd8\xff": ".jpg", b"RIFF": ".webp",
+              b"GIF8": ".gif", b"BM": ".bmp"}
+
+
+def download_cover(url: str, timeout: int = 15) -> str:
+    """Stáhne obrázek z webu do covers/ a vrátí jeho název; jiný obsah než obrázek odmítne."""
+    if not url.lower().startswith(("http://", "https://")):
+        raise ValueError("Adresa musí začínat http:// nebo https://")
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 DomaciHub"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        data = resp.read(20 * 1024 * 1024 + 1)
+    if len(data) > 20 * 1024 * 1024:
+        raise ValueError("Obrázek je větší než 20 MB")
+    ext = next((e for sig, e in COVER_EXTS.items() if data.startswith(sig)), None)
+    if ext is None:
+        raise ValueError("Na adrese není obrázek (png, jpg, webp, gif, bmp)")
+    os.makedirs(COVERS_DIR, exist_ok=True)
+    name = f"web_{datetime.now():%Y%m%d%H%M%S}{ext}"
+    with open(os.path.join(COVERS_DIR, name), "wb") as f:
+        f.write(data)
+    return name
+
+
+def cover_path(name: str) -> str:
+    return os.path.join(COVERS_DIR, name) if name else ""
 
 
 def save_config(cfg: dict) -> bool:
@@ -84,6 +127,7 @@ NAV_ITEMS = [
     ("overview",  "home",           "Přehled"),
     ("evening",   "moon",           "Večerní rutina"),
     ("weather",   "partly_cloudy",  "Počasí"),
+    ("timers",    "timer",          "Odpočty"),
     ("rainmeter", "widgets",        "Rainmeter"),
     ("settings",  "settings",       "Nastavení"),
 ]
