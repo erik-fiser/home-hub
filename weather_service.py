@@ -15,6 +15,9 @@ import requests
 
 API_URL = "https://api.open-meteo.com/v1/forecast"
 
+# Hodiny zítřka pro přehled ráno / poledne / odpoledne / večer.
+TOMORROW_HOURS = (7, 12, 17, 21)
+
 # WMO weather_code -> (český popis, klíč do theme.ICONS)
 WEATHER_CODES = {
     0:  ("Jasno", "sun"),
@@ -60,7 +63,7 @@ def fetch_weather(lat: float, lon: float, timeout: int = 10) -> dict:
         "longitude": lon,
         "timezone": "Europe/Prague",
         "forecast_days": 2,
-        "hourly": "temperature_2m,precipitation_probability",
+        "hourly": "temperature_2m,precipitation_probability,weather_code",
         "daily": "temperature_2m_max,temperature_2m_min,precipitation_probability_max,"
                  "wind_speed_10m_max,sunrise,weather_code",
     }
@@ -102,10 +105,20 @@ def _parse(raw: dict) -> dict:
         if start <= t <= end:
             overnight.append({"time": t.strftime("%H:%M"), "hour": t.strftime("%H"), "temp": temp})
 
+    tomorrow_hours = []
+    for t_raw, temp, precip, code in zip(hourly["time"], hourly["temperature_2m"],
+                                         hourly["precipitation_probability"],
+                                         hourly["weather_code"]):
+        t = datetime.fromisoformat(t_raw)
+        if t.date() == tomorrow and t.hour in TOMORROW_HOURS:
+            tomorrow_hours.append({"hour": t.strftime("%H"), "temp": temp, "precip": precip,
+                                   "icon": describe_weather_code(code)[1]})
+
     return {
         "updated": datetime.now().strftime("%H:%M"),
         "tomorrow": tomorrow_info,
         "overnight": overnight,
+        "tomorrow_hours": tomorrow_hours,
     }
 
 

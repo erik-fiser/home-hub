@@ -118,15 +118,17 @@ def mix(base_hex: str, overlay_hex: str, pct: float) -> str:
     return "#%02X%02X%02X" % r
 
 
-_BG_DARK = "#0E1015"
+_BG_DARK = "#14151A"
 
 COLORS_DARK = {
     "accent":       "#F2A541",
     "accent_hover": mix("#F2A541", "#000000", 0.15),
     "frost":        "#7FB2FF",
     "bg":           _BG_DARK,
-    "surface":      mix(_BG_DARK, "#FFFFFF", 0.07),   # "sklo" – karty
-    "surface_alt":  mix(_BG_DARK, "#FFFFFF", 0.11),   # vstupy, přepínače
+    # S acrylicem DWM barvy Tk widgetů přičítá k rozmazanému pozadí (GDI nemá
+    # alfa kanál) – světlejší barva = přesvícená plocha, proto jen jemný posun.
+    "surface":      mix(_BG_DARK, "#FFFFFF", 0.10),
+    "surface_alt":  mix(_BG_DARK, "#FFFFFF", 0.15),
     "header":       _BG_DARK,
     "text_main":    "#E8EBF0",
     "text_sub":     "#A9B1BF",
@@ -178,18 +180,32 @@ def get_color(key):
 #  pokračuj s plným pozadím, bez pádu aplikace.
 # ────────────────────────────────────────────────────────────
 
-def apply_acrylic(window) -> bool:
+def apply_dark_titlebar(window) -> bool:
+    """Ztmaví title bar přes DWM API – bez průhlednosti widgetů."""
     try:
-        import pywinstyles
+        import ctypes
+        hwnd = ctypes.windll.user32.GetParent(window.winfo_id())
+        DWMWA_USE_IMMERSIVE_DARK_MODE = 20
+        value = ctypes.c_int(1)
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(
+            hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE,
+            ctypes.byref(value), ctypes.sizeof(value))
+        return True
     except Exception:
         return False
-    for style in ("acrylic", "mica"):
-        try:
-            pywinstyles.apply_style(window, style)
-            return True
-        except Exception:
-            continue
-    return False
+
+
+def apply_acrylic(window) -> bool:
+    """Aplikuje Windows acrylic blur efekt.
+    CTk _canvas přepisuje pozadí z fg_color, proto ho po pywinstyles nastavíme
+    na černou – černé plochy DWM nechá průhledné (prosvítá acrylic)."""
+    try:
+        import pywinstyles
+        pywinstyles.apply_style(window, "acrylic")
+        window._canvas.configure(bg="black")
+        return True
+    except Exception:
+        return False
 
 # ────────────────────────────────────────────────────────────
 #  SJEDNOCENÉ STYLY WIDGETŮ (aby všechny CTk prvky používaly
@@ -197,9 +213,9 @@ def apply_acrylic(window) -> bool:
 # ────────────────────────────────────────────────────────────
 
 def primary_button_colors() -> dict:
-    """Hlavní akce (CTA) – plná accent barva, bílý text."""
+    """Hlavní akce (CTA) – plná accent barva, tmavý text (lepší kontrast na orange)."""
     c = get_colors()
-    return {"fg_color": c["accent"], "hover_color": c["accent_hover"], "text_color": "#ffffff"}
+    return {"fg_color": c["accent"], "hover_color": c["accent_hover"], "text_color": "#1A1A1A"}
 
 def secondary_button_colors() -> dict:
     """Vedlejší / ikonová tlačítka – neutrální plocha, žádný barevný akcent."""

@@ -1,0 +1,275 @@
+"""
+Sdílená logika Domácího Hubu bez UI – konfigurace, systémové akce,
+HTTP API pro telefon a auto-update. Používá ji Qt verze (hub_qt.py).
+"""
+
+import ctypes
+import json
+import os
+import socket
+import subprocess
+import sys
+import urllib.request
+from datetime import datetime, timedelta
+from http.server import BaseHTTPRequestHandler
+from urllib.parse import urlparse
+
+from theme import MATERIAL_FONT_PATH
+
+# ────────────────────────────────────────────────────────────
+#  VERZE  +  GITHUB
+# ────────────────────────────────────────────────────────────
+VERSION       = "2.4.0"
+GITHUB_USER   = "erik-fiser"
+GITHUB_REPO   = "home-hub"
+GITHUB_BRANCH = "main"
+
+RAW_URL     = f"https://raw.githubusercontent.com/{GITHUB_USER}/{GITHUB_REPO}/{GITHUB_BRANCH}"
+VERSION_URL = f"{RAW_URL}/version.txt"
+# Soubory, které auto-update stahuje – při přidání nového modulu ho přidej i sem
+# (a když je nový modul potřeba už při startu, i do REQUIRED_FILES v hub.py).
+UPDATE_FILES = ["hub.py", "hub_qt.py", "core.py", "hub_legacy.py", "theme.py", "tray.py",
+                "autostart.py", "web_ui.py", "weather_service.py", "briefing.py",
+                "requirements.txt"]
+
+# ────────────────────────────────────────────────────────────
+#  CESTY A KONFIGURACE  (lokální hub_config.json – není na GitHubu)
+# ────────────────────────────────────────────────────────────
+BASE_DIR = os.path.dirname(sys.executable if getattr(sys, "frozen", False)
+                           else os.path.abspath(__file__))
+CONFIG_FILE        = os.path.join(BASE_DIR, "hub_config.json")
+WEATHER_CACHE_FILE = os.path.join(BASE_DIR, "weather_cache.json")
+RAINMETER_SKIN_DIR = os.path.join(os.path.expanduser("~"), "Documents",
+                                  "Rainmeter", "Skins", "DomacíHub")
+RAINMETER_INI      = os.path.join(BASE_DIR, "DomacíHub.ini")
+
+DEFAULT_CONFIG = {
+    "dimmer_path": "", "sleep_minutes": 90,
+    "api_enabled": True, "api_port": 8765,
+    "autostart": False, "minimize_to_tray": True,
+    # Dambořice – ověřeno (mistopisy.cz, wikipedia.org)
+    "weather_lat": 49.0383, "weather_lon": 16.9175, "weather_city": "Dambořice",
+}
+
+
+def load_config() -> dict:
+    cfg = dict(DEFAULT_CONFIG)
+    try:
+        if os.path.exists(CONFIG_FILE):
+            with open(CONFIG_FILE, "r", encoding="utf-8") as f:
+                cfg.update(json.load(f))
+    except Exception:
+        pass
+    return cfg
+
+
+def save_config(cfg: dict) -> bool:
+    try:
+        with open(CONFIG_FILE, "w", encoding="utf-8") as f:
+            json.dump(cfg, f, indent=2, ensure_ascii=False)
+        return True
+    except Exception:
+        return False
+
+
+# ────────────────────────────────────────────────────────────
+#  TEXTY
+# ────────────────────────────────────────────────────────────
+USER_NAME_VOCATIVE = "Eriku"
+WEEKDAYS_CZ = ["PONDĚLÍ", "ÚTERÝ", "STŘEDA", "ČTVRTEK", "PÁTEK", "SOBOTA", "NEDĚLE"]
+MONTHS_CZ_GEN = ["LEDNA", "ÚNORA", "BŘEZNA", "DUBNA", "KVĚTNA", "ČERVNA",
+                 "ČERVENCE", "SRPNA", "ZÁŘÍ", "ŘÍJNA", "LISTOPADU", "PROSINCE"]
+
+NAV_ITEMS = [
+    ("overview",  "home",           "Přehled"),
+    ("evening",   "moon",           "Večerní rutina"),
+    ("weather",   "partly_cloudy",  "Počasí"),
+    ("rainmeter", "widgets",        "Rainmeter"),
+    ("settings",  "settings",       "Nastavení"),
+]
+
+
+def czech_date_header(now: datetime) -> str:
+    return f"{WEEKDAYS_CZ[now.weekday()]} {now.day}. {MONTHS_CZ_GEN[now.month - 1]}"
+
+
+def czech_day_title(day: datetime) -> str:
+    """Např. 'Úterý 17. listopadu'."""
+    return (f"{WEEKDAYS_CZ[day.weekday()].capitalize()} {day.day}. "
+            f"{MONTHS_CZ_GEN[day.month - 1].lower()}")
+
+
+def greeting(now: datetime) -> str:
+    h = now.hour
+    if 5 <= h < 10:
+        part = "Dobré ráno"
+    elif 10 <= h < 18:
+        part = "Dobrý den"
+    else:
+        part = "Dobrý večer"
+    return f"{part}, {USER_NAME_VOCATIVE}"
+
+
+def shutdown_time_text(minutes: int, now: datetime = None) -> str:
+    return ((now or datetime.now()) + timedelta(minutes=minutes)).strftime("%H:%M")
+
+
+# ────────────────────────────────────────────────────────────
+#  SYSTÉMOVÉ AKCE (Windows)
+# ────────────────────────────────────────────────────────────
+
+def run_command(command: str) -> bool:
+    return subprocess.run(command, shell=True, capture_output=True).returncode == 0
+
+
+def schedule_shutdown(minutes: int) -> bool:
+    return run_command(f"shutdown /s /t {minutes * 60}")
+
+
+def cancel_shutdown() -> None:
+    run_command("shutdown /a")
+    run_command("taskkill /f /im Dimmer.exe")
+
+
+def start_dimmer(path: str) -> str:
+    """Spustí Dimmer, vrátí dovětek pro stavový řádek."""
+    if path and os.path.exists(path):
+        subprocess.Popen(path)
+        return " + Dimmer ✓"
+    if path:
+        return " | Dimmer nenalezen"
+    return ""
+
+
+def suspend_pc() -> None:
+    run_command("rundll32.exe powrprof.dll,SetSuspendState 0,1,0")
+
+
+def press_mute_key() -> None:
+    VK_VOLUME_MUTE = 0xAD
+    KEYEVENTF_KEYUP = 0x0002
+    ctypes.windll.user32.keybd_event(VK_VOLUME_MUTE, 0, 0, 0)
+    ctypes.windll.user32.keybd_event(VK_VOLUME_MUTE, 0, KEYEVENTF_KEYUP, 0)
+
+
+def local_api_url(port: int) -> str:
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("8.8.8.8", 80))
+            host = s.getsockname()[0]
+    except Exception:
+        host = "127.0.0.1"
+    return f"http://{host}:{port}"
+
+
+# ────────────────────────────────────────────────────────────
+#  AUTO-UPDATE
+# ────────────────────────────────────────────────────────────
+
+def fetch_remote_version(timeout: int = 5) -> str:
+    with urllib.request.urlopen(VERSION_URL, timeout=timeout) as r:
+        return r.read().decode().strip()
+
+
+def is_newer(remote: str, local: str) -> bool:
+    """Jen skutečně novější verze – jinak by lokální verze, která ještě není
+    na GitHubu, „aktualizovala“ na starší."""
+    try:
+        return tuple(int(p) for p in remote.split(".")) > tuple(int(p) for p in local.split("."))
+    except ValueError:
+        return False
+
+
+def download_update_files() -> None:
+    """Stáhne všechny UPDATE_FILES a teprve pak je najednou nahradí, aby výpadek
+    sítě uprostřed nenechal napůl starou a napůl novou instalaci."""
+    staged = []
+    try:
+        for name in UPDATE_FILES:
+            dest = os.path.join(BASE_DIR, name)
+            tmp = dest + ".new"
+            urllib.request.urlretrieve(f"{RAW_URL}/{name}", tmp)
+            staged.append((tmp, dest))
+    except Exception:
+        for tmp, _ in staged:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+        raise
+    for tmp, dest in staged:
+        os.replace(tmp, dest)
+
+
+def restart_process() -> None:
+    os.execv(sys.executable, [sys.executable] + sys.argv)
+
+
+# ────────────────────────────────────────────────────────────
+#  HTTP API PRO TELEFON
+# ────────────────────────────────────────────────────────────
+
+class HubApiHandler(BaseHTTPRequestHandler):
+    """`app` musí poskytovat: render_api_page(), status_payload(), queue(callable),
+    start_sleep(), cancel_sleep(), system_command(cmd, ok_msg, fail_msg).
+    Handler běží ve vlákně serveru – akce posílá přes app.queue() do UI vlákna."""
+    app = None
+
+    def do_GET(self):
+        if not self.app:
+            self._send_text("API není připraveno", 503)
+            return
+
+        path = urlparse(self.path).path.lower()
+        app = self.app
+
+        if path in {"/", "/index.html"}:
+            self._send_html(app.render_api_page())
+        elif path == "/fonts/material-icons.ttf":
+            self._send_font()
+        elif path == "/api/status":
+            self._send_json(app.status_payload())
+        elif path == "/api/sleep/start":
+            app.queue(app.start_sleep)
+            self._send_json({"ok": True, "action": "sleep_start"})
+        elif path == "/api/sleep/cancel":
+            app.queue(app.cancel_sleep)
+            self._send_json({"ok": True, "action": "sleep_cancel"})
+        elif path == "/api/system/shutdown":
+            app.queue(lambda: app.system_command("shutdown /s /t 0", "PC vypínám.", "Vypnutí selhalo."))
+            self._send_json({"ok": True, "action": "shutdown"})
+        elif path == "/api/system/restart":
+            app.queue(lambda: app.system_command("shutdown /r /t 0", "PC restartuji.", "Restart selhal."))
+            self._send_json({"ok": True, "action": "restart"})
+        else:
+            self._send_text("Not found", 404)
+
+    def _send_json(self, payload, status=200):
+        self._send(json.dumps(payload).encode("utf-8"), "application/json; charset=utf-8", status)
+
+    def _send_html(self, body):
+        self._send(body.encode("utf-8"), "text/html; charset=utf-8")
+
+    def _send_text(self, body, status=200):
+        self._send(body.encode("utf-8"), "text/plain; charset=utf-8", status)
+
+    def _send_font(self):
+        try:
+            with open(MATERIAL_FONT_PATH, "rb") as f:
+                data = f.read()
+        except OSError:
+            self._send_text("Font nenalezen", 404)
+            return
+        self._send(data, "font/ttf", cache=True)
+
+    def _send(self, data: bytes, content_type: str, status=200, cache=False):
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        if cache:
+            self.send_header("Cache-Control", "public, max-age=86400")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, format, *args):
+        return

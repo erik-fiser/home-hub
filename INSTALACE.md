@@ -20,9 +20,12 @@ s projektem a napiš:
 pip install -r requirements.txt
 ```
 
-Nainstaluje to customtkinter (UI), psutil, pystray + pillow (tray ikona),
-requests (počasí) a pywinstyles (akrylový efekt okna na Windows 11 –
-na Windows 10 se bez něj hub spustí normálně, jen bez efektu).
+Nainstaluje to hlavně PySide6-Essentials + PySideSix-Frameless-Window (nové skleněné
+rozhraní s akrylovým efektem) a requests (počasí). Zbytek – customtkinter,
+pystray, pillow, pywinstyles – potřebuje jen záložní starší rozhraní.
+
+> Když na to zapomeneš, nevadí: `hub.py` při prvním spuštění chybějící
+> knihovny doinstaluje sám (ukáže okénko „Instaluji nové rozhraní…“).
 
 ---
 
@@ -36,9 +39,13 @@ na Windows 10 se bez něj hub spustí normálně, jen bez efektu).
 
 ---
 
-## Krok 3 – Nastav hub.py
+## Krok 3 – Nastav adresu repozitáře
 
-Otevři `hub.py` v Notepad a na řádcích 16–17 vyplň:
+Adresa GitHubu, ze které se stahují aktualizace, je na dvou místech:
+
+- `core.py` – řádky `GITHUB_USER` a `GITHUB_REPO`
+- `hub.py` – řádek `RAW_URL` (spouštěč potřebuje adresu ještě před tím,
+  než má k dispozici `core.py`)
 
 ```python
 GITHUB_USER   = "tvoje-jmeno"   # ← tvoje GitHub uživatelské jméno
@@ -53,26 +60,21 @@ Uložit a zavřít.
 
 1. Otevři svůj nový repozitář na GitHubu
 2. Klikni **uploading an existing file**
-3. Přetáhni tyto soubory:
-   - `hub.py`
-   - `version.txt`
-   - `.gitignore`
-   - `DomacíHub.ini`
-   - `hub_context_menu.reg`
-   - `hub_context_menu_uninstall.reg`
+3. Přetáhni všechny soubory projektu (viz **Struktura souborů** na konci),
+   včetně složky `fonts`
 4. Klikni **Commit changes**
 
 ---
 
 ## Krok 5 – Spusť hub poprvé
 
-1. Ulož `hub.py` někam trvalého – např. `C:\Tools\hub.py`
+1. Ulož celou složku projektu někam trvalého – např. `C:\Tools\`
 2. Otevři příkazový řádek, přejdi do složky:
    ```
    cd C:\Tools
    python hub.py
    ```
-3. Případně dvakrát klikni na `hub.py` přímo
+3. Případně dvakrát klikni na `spustit.vbs` (spustí hub bez černého okna)
 
 **Při prvním spuštění:**
 - Jdi do sekce **Večerní rutina**
@@ -82,19 +84,23 @@ Uložit a zavřít.
 
 ## Přehled rozhraní
 
-Hub je teď rozdělený do pěti stránek (postranní panel vlevo):
+Hub má pět stránek – ikony v úzkém postranním panelu vlevo (název se
+ukáže po najetí myší):
 
-- **Přehled** – briefing na zítra (počasí, checklist na ráno), graf
-  teploty přes noc, rychlé akce (spánek za 30 min, ztlumení zvuku)
+- **Přehled** – zítřejší počasí (ráno / poledne / odpoledne / večer),
+  náhled zítřka v kalendáři, křivka teploty přes noc, rychlé akce
+  (spánek za 30 min, ztlumení zvuku)
 - **Večerní rutina** – časovač vypnutí PC + cesta k Dimmer.exe
-- **Počasí** – podrobnější výhled pro nastavené město
+- **Počasí** – zítřejší předpověď s ruční aktualizací a graf
 - **Rainmeter** – stav a odkaz na složku se skinem
-- **Nastavení** – API pro telefon, autostart, skrytí do tray
+- **Nastavení** – API pro telefon, autostart, skrytí do lišty, aktualizace
 
 Počasí (Open-Meteo, bez API klíče) je přednastavené na Dambořice.
-Změnit souřadnice nebo položky ranního checklistu jde přímo v
-`hub_config.json` (klíče `weather_lat`, `weather_lon`, `weather_city`,
-`briefing_checklist_items`).
+Změnit souřadnice jde přímo v `hub_config.json` (klíče `weather_lat`,
+`weather_lon`, `weather_city`).
+
+Kdyby se nové rozhraní nepodařilo spustit (např. bez internetu při
+prvním startu), spustí se automaticky starší rozhraní (`hub_legacy.py`).
 
 ---
 
@@ -133,16 +139,14 @@ Změnit souřadnice nebo položky ranního checklistu jde přímo v
 
 Na každém dalším PC stačí:
 
-1. `pip install customtkinter`
-2. Stáhni `hub.py` ze svého GitHubu (nebo přímý odkaz):
-   ```
-   https://raw.githubusercontent.com/TVOJE-JMENO/domaci-hub/main/hub.py
-   ```
+1. Stáhni celý repozitář z GitHubu (zelené tlačítko **Code → Download ZIP**)
+   a rozbal ho např. do `C:\Tools\`
+2. `pip install -r requirements.txt` (nebo to nech na `hub.py`, viz krok 1)
 3. Spusť `hub.py` – při startu se **samo zkontroluje a případně aktualizuje**
 4. Nastav lokální cestu k Dimmer.exe v Nastavení
 5. Volitelně: Rainmeter widget + pravé kliknutí (kroky 6–7)
 
-> `hub_config.json`, `weather_cache.json` a `briefing_state.json` se **nikdy
+> `hub_config.json` a `weather_cache.json` se **nikdy
 > nesdílí přes GitHub** – každé zařízení má vlastní nastavení a lokální data
 > (různé cesty, souřadnice počasí, rozpracovaný checklist atd.)
 
@@ -150,14 +154,20 @@ Na každém dalším PC stačí:
 
 ## Jak funguje automatická aktualizace
 
-Při každém spuštění hub.py udělá toto:
+Při každém spuštění hub udělá toto:
 
 ```
 1. Stáhne version.txt z GitHubu (za max. 5 sekund)
-2. Porovná s aktuální verzí (VERSION v hub.py)
-3a. Stejná verze → spustí se normálně, nic se neděje
-3b. Nová verze → stáhne nový hub.py → nahradí starý → restartuje se
+2. Porovná s aktuální verzí (VERSION v core.py)
+3a. Stejná nebo starší verze na GitHubu → nic se neděje
+3b. Novější verze → stáhne všechny soubory (seznam UPDATE_FILES v core.py),
+    teprve pak je najednou nahradí → restartuje se
+4. Po restartu hub.py doplní chybějící soubory a knihovny
 ```
+
+Starší instalace (do verze 2.3.0) se aktualizují stejně: stáhnou nový
+`hub.py`, ten si při dalším startu dotáhne zbytek nové verze a nainstaluje
+PySide6.
 
 Žena nemusí nic dělat. Pokud není internet, spustí se normálně bez chyby.
 
@@ -167,16 +177,18 @@ Při každém spuštění hub.py udělá toto:
 
 Když přidáš nové tlačítko nebo opravíš chybu:
 
-1. Uprav `hub.py` (přidej tlačítko, oprav co potřebuješ)
-2. Zvyš číslo verze v `hub.py`:
+1. Uprav aplikaci – rozhraní je v `hub_qt.py`, logika v `core.py`
+2. Zvyš číslo verze v `core.py`:
    ```python
-   VERSION = "1.0.1"   # nebo 1.1.0 pro větší změnu
+   VERSION = "2.4.1"   # nebo 2.5.0 pro větší změnu
    ```
 3. Totéž číslo dej do `version.txt`:
    ```
-   1.0.1
+   2.4.1
    ```
-4. Nahraj oba soubory na GitHub (Commit changes)
+4. Nahraj změněné soubory na GitHub (Commit changes). Když přidáš nový
+   soubor, připiš ho do `UPDATE_FILES` v `core.py`, jinak ho ostatní
+   zařízení nestáhnou.
 5. Při příštím spuštění na jakémkoli zařízení se hub sám aktualizuje
 
 ---
@@ -185,19 +197,25 @@ Když přidáš nové tlačítko nebo opravíš chybu:
 
 ```
 C:\Tools\
-├── hub.py                     ← hlavní aplikace
-├── theme.py, tray.py, autostart.py, web_ui.py
-├── weather_service.py, briefing.py
+├── hub.py                     ← spouštěč (spouštěj tenhle)
+├── hub_qt.py                  ← aplikace (skleněné rozhraní)
+├── core.py                    ← logika bez UI (nastavení, akce, API, update)
+├── hub_legacy.py              ← záložní starší rozhraní
+├── theme.py, autostart.py, web_ui.py, weather_service.py
+├── tray.py, briefing.py       ← jen pro záložní rozhraní
+├── fonts\MaterialIcons-Regular.ttf
+├── spustit.vbs                ← spuštění bez černého okna
 ├── hub_config.json            ← lokální nastavení (vytvoří se automaticky)
-├── weather_cache.json         ← poslední stažené počasí (automaticky)
-└── briefing_state.json        ← stav ranního checklistu (automaticky)
+└── weather_cache.json         ← poslední stažené počasí (automaticky)
 
 Dokumenty\Rainmeter\Skins\DomacíHub\
 └── DomacíHub.ini         ← Rainmeter widget
 
 GitHub repozitář (home-hub):
-├── hub.py, theme.py, tray.py, autostart.py, web_ui.py
-├── weather_service.py, briefing.py
+├── hub.py, hub_qt.py, core.py, hub_legacy.py
+├── theme.py, tray.py, autostart.py, web_ui.py
+├── weather_service.py, briefing.py, spustit.vbs
+├── fonts\MaterialIcons-Regular.ttf
 ├── version.txt, requirements.txt
 ├── .gitignore
 ├── DomacíHub.ini
