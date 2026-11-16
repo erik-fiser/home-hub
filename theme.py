@@ -58,6 +58,13 @@ ICONS = {
     "refresh":        "",  # refresh
     "calendar":       "",  # calendar_today
     "widgets":        "",  # widgets (Rainmeter)
+    "timer":          "",  # timer
+    "movie":          "",  # movie
+    "edit":           "",  # edit
+    "delete":         "",  # delete
+    "image":          "",  # image
+    "chevron_left":   "",  # chevron_left
+    "chevron_right":  "",  # chevron_right
     "volume_off":     "",  # volume_off
 }
 
