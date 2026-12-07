@@ -24,3 +24,6 @@ covers/
 
 # Certifikáty pro HTTPS (místní CA a klíče) – každá instalace má vlastní
 certs/
+
+# Zalohy poskozeneho configu
+hub_config.json.broken-*
