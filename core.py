@@ -7,6 +7,7 @@ import copy
 import ctypes
 import json
 import os
+import secrets
 import shutil
 import socket
 import subprocess
@@ -32,7 +33,7 @@ VERSION_URL = f"{RAW_URL}/version.txt"
 # Soubory, které auto-update stahuje – při přidání nového modulu ho přidej i sem
 # (a když je nový modul potřeba už při startu, i do REQUIRED_FILES v hub.py).
 UPDATE_FILES = ["hub.py", "hub_qt.py", "core.py", "hub_legacy.py", "theme.py", "tray.py", "palette.py",
-                "autostart.py", "web_ui.py", "weather_service.py", "briefing.py", "hub_tls.py",
+                "autostart.py", "web_ui.py", "weather_service.py", "hub_tls.py",
                 "requirements.txt", "spustit.vbs", "DomacíHub.ini",
                 "fonts/MaterialIcons-Regular.ttf"]
 
@@ -63,12 +64,24 @@ DEFAULT_CONFIG = {
 
 def load_config() -> dict:
     cfg = copy.deepcopy(DEFAULT_CONFIG)
-    try:
-        if os.path.exists(CONFIG_FILE):
+    if os.path.exists(CONFIG_FILE):
+        try:
             with open(CONFIG_FILE, "r", encoding="utf-8") as f:
-                cfg.update(json.load(f))
-    except Exception:
-        pass
+                data = json.load(f)
+            if not isinstance(data, dict):
+                raise ValueError("config není objekt")
+            cfg.update(data)
+        except Exception:
+            # Poškozený soubor nepřepisuj výchozími hodnotami bez zálohy –
+            # jinak by se při dalším uložení ztratily třeba odpočty.
+            backup = f"{CONFIG_FILE}.broken-{datetime.now():%Y%m%d-%H%M%S}"
+            try:
+                shutil.copyfile(CONFIG_FILE, backup)
+            except OSError:
+                pass
+    if not cfg.get("api_token"):
+        cfg["api_token"] = secrets.token_urlsafe(18)
+        save_config(cfg)
     return cfg
 
 
@@ -253,6 +266,7 @@ def publish_rainmeter_event(countdowns: list) -> None:
                   "EventTime": 0, "EventCover": ""}
     # Ozubené kolečko ve widgetu spouští hub (běžící instance jen ukáže okno)
     values["HubLauncher"] = os.path.join(BASE_DIR, "spustit.vbs")
+    values["ApiToken"] = load_config().get("api_token", "")
     try:
         os.makedirs(os.path.dirname(RAINMETER_EVENT_INC), exist_ok=True)
         with open(RAINMETER_EVENT_INC, "w", encoding="utf-16") as f:
@@ -281,6 +295,31 @@ def start_dimmer(path: str) -> str:
 
 def suspend_pc() -> None:
     run_command("rundll32.exe powrprof.dll,SetSuspendState 0,1,0")
+
+
+def get_mute():
+    """Skutečný stav ztlumení výchozího výstupu (True/False), None když nejde zjistit."""
+    try:
+        from pycaw.pycaw import AudioUtilities
+        return bool(AudioUtilities.GetSpeakers().EndpointVolume.GetMute())
+    except Exception:
+        return None
+
+
+def set_mute(muted: bool) -> bool:
+    """Ztlumí/odtlumí výchozí výstup. Bez pycaw spadne na multimediální klávesu
+    (ta jen přepíná, proto ji zmáčkne jen při rozdílu proti známému stavu)."""
+    try:
+        from pycaw.pycaw import AudioUtilities
+        AudioUtilities.GetSpeakers().EndpointVolume.SetMute(int(muted), None)
+        return True
+    except Exception:
+        pass
+    try:
+        press_mute_key()
+        return True
+    except Exception:
+        return False
 
 
 def press_mute_key() -> None:
@@ -365,8 +404,8 @@ def restore_sleep_deadline(cfg: dict):
 
 class HubApiHandler(BaseHTTPRequestHandler):
     """`app` musí poskytovat: render_api_page(), status_payload(), queue(callable),
-    start_sleep(), cancel_sleep(), system_command(cmd, ok_msg, fail_msg).
-    Volitelně web_icon_png(size) a ca_cert_pem(). Stejný handler obsluhuje HTTP i HTTPS.
+    start_sleep(), cancel_sleep(), system_command(cmd, ok_msg, fail_msg), api_token().
+    Volitelně toggle_nap(), toggle_mute(), web_icon_png(size) a ca_cert_pem(). Stejný handler obsluhuje HTTP i HTTPS.
     Handler běží ve vlákně serveru – akce posílá přes app.queue() do UI vlákna."""
     app = None
 
@@ -396,20 +435,41 @@ class HubApiHandler(BaseHTTPRequestHandler):
             self._send_cover(unquote(urlparse(self.path).path[len("/covers/"):]))
         elif path == "/api/status":
             self._send_json(app.status_payload())
-        elif path == "/api/sleep/start":
-            app.queue(app.start_sleep)
-            self._send_json({"ok": True, "action": "sleep_start"})
-        elif path == "/api/sleep/cancel":
-            app.queue(app.cancel_sleep)
-            self._send_json({"ok": True, "action": "sleep_cancel"})
-        elif path == "/api/system/shutdown":
-            app.queue(lambda: app.system_command("shutdown /s /t 0", "PC vypínám.", "Vypnutí selhalo."))
-            self._send_json({"ok": True, "action": "shutdown"})
-        elif path == "/api/system/restart":
-            app.queue(lambda: app.system_command("shutdown /r /t 0", "PC restartuji.", "Restart selhal."))
-            self._send_json({"ok": True, "action": "restart"})
+        elif path in self._actions():
+            # Akce mění stav PC – jen POST s tokenem (viz do_POST), ať je nespustí
+            # obrázek nebo odkaz na cizí stránce otevřené v domácí síti.
+            self._send_json({"ok": False, "error": "Použij POST"}, 405)
         else:
             self._send_text("Not found", 404)
+
+    def _actions(self) -> dict:
+        app = self.app
+        return {
+            "/api/sleep/start":  ("sleep_start", app.start_sleep),
+            "/api/sleep/cancel": ("sleep_cancel", app.cancel_sleep),
+            "/api/nap":          ("nap", getattr(app, "toggle_nap", None)),
+            "/api/mute":         ("mute", getattr(app, "toggle_mute", None)),
+            "/api/system/shutdown": ("shutdown", lambda: app.system_command(
+                "shutdown /s /t 0", "PC vypínám.", "Vypnutí selhalo.")),
+            "/api/system/restart":  ("restart", lambda: app.system_command(
+                "shutdown /r /t 0", "PC restartuji.", "Restart selhal.")),
+        }
+
+    def do_POST(self):
+        if not self.app:
+            self._send_text("API není připraveno", 503)
+            return
+        action = self._actions().get(urlparse(self.path).path.lower())
+        if action is None or action[1] is None:
+            self._send_text("Not found", 404)
+            return
+        token = getattr(self.app, "api_token", lambda: "")()
+        # Vlastní hlavičku cizí stránka bez CORS povolení poslat nemůže.
+        if not token or not secrets.compare_digest(self.headers.get("X-Hub-Token", ""), token):
+            self._send_json({"ok": False, "error": "Neplatný token"}, 403)
+            return
+        self.app.queue(action[1])
+        self._send_json({"ok": True, "action": action[0]})
 
     def _send_json(self, payload, status=200):
         self._send(json.dumps(payload).encode("utf-8"), "application/json; charset=utf-8", status)

@@ -7,3 +7,4 @@ PySide6-Essentials
 PySideSix-Frameless-Window
 pywin32
 cryptography
+pycaw

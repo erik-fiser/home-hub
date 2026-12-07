@@ -202,7 +202,7 @@ C:\Tools\
 ├── core.py                    ← logika bez UI (nastavení, akce, API, update)
 ├── hub_legacy.py              ← záložní starší rozhraní
 ├── theme.py, autostart.py, web_ui.py, weather_service.py
-├── tray.py, briefing.py       ← jen pro záložní rozhraní
+├── tray.py                    ← jen pro záložní rozhraní
 ├── fonts\MaterialIcons-Regular.ttf
 ├── spustit.vbs                ← spuštění bez černého okna
 ├── hub_config.json            ← lokální nastavení (vytvoří se automaticky)
@@ -214,7 +214,7 @@ Dokumenty\Rainmeter\Skins\DomacíHub\
 GitHub repozitář (home-hub):
 ├── hub.py, hub_qt.py, core.py, hub_legacy.py
 ├── theme.py, tray.py, autostart.py, web_ui.py
-├── weather_service.py, briefing.py, spustit.vbs
+├── weather_service.py, palette.py, spustit.vbs
 ├── fonts\MaterialIcons-Regular.ttf
 ├── version.txt, requirements.txt
 ├── .gitignore

@@ -412,6 +412,7 @@ button { font-family: inherit; color: inherit; cursor: pointer; }
   background: linear-gradient(180deg, var(--glass-top-hover), var(--glass-bottom-hover)), var(--glass-base);
 }
 .tile:active { transform: scale(.98); }
+.tile.on .ico { background: var(--accent); color: #1A1A1A; border-color: transparent; }
 .tile .ico {
   width: 38px;
   height: 38px;
@@ -623,6 +624,12 @@ dialog .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
       <span class="mi">&#xE8B8;</span> Systém<!-- settings -->
     </div>
     <div class="tiles">
+      <button class="tile glass" id="nap-tile" onclick="call('/api/nap', 'Hotovo')">
+        <span class="ico"><span class="mi">&#xEF44;</span></span> <span id="nap-label">Spánek za 30 min</span><!-- bedtime -->
+      </button>
+      <button class="tile glass" id="mute-tile" onclick="call('/api/mute', 'Hotovo')">
+        <span class="ico"><span class="mi">&#xE04F;</span></span> <span id="mute-label">Ztlumit zvuk</span><!-- volume_off -->
+      </button>
       <button class="tile glass" onclick="confirmCall('/api/system/shutdown', 'PC se vypíná', 'Vypnout PC?', 'Počítač se okamžitě vypne.', 'Vypnout')">
         <span class="ico"><span class="mi">&#xE8AC;</span></span> Vypnout PC<!-- power_settings_new -->
       </button>
@@ -754,9 +761,11 @@ function toast(msg) {
 }
 
 /* ── API ──────────────────────────────────────────────── */
+// Akce jdou jen přes POST s tokenem – cizí stránka je nespustí.
+const HUB_TOKEN = '%%API_TOKEN%%';
 async function call(path, okMsg) {
   try {
-    const r = await fetch(path);
+    const r = await fetch(path, {method: 'POST', headers: {'X-Hub-Token': HUB_TOKEN}});
     const j = await r.json();
     toast(j.ok ? okMsg : 'Chyba: ' + (j.error || 'neznámá'));
   } catch (e) {
@@ -786,6 +795,15 @@ let sleepActive = false;
 function toggleSleep() {
   if (sleepActive) call('/api/sleep/cancel', 'Večerní režim zrušen');
   else call('/api/sleep/start', 'Večerní režim spuštěn');
+}
+
+function showQuick(s) {
+  const nap = s.nap_remaining;
+  $('nap-tile').classList.toggle('on', nap != null);
+  $('nap-label').textContent = nap == null ? 'Spánek za 30 min'
+    : 'Uspání za ' + Math.floor(nap / 60) + ':' + String(nap % 60).padStart(2, '0');
+  $('mute-tile').classList.toggle('on', !!s.muted);
+  $('mute-label').textContent = s.muted ? 'Zvuk ztlumen' : 'Ztlumit zvuk';
 }
 
 function showSleep(active) {
@@ -863,6 +881,7 @@ async function refresh() {
     const r = await fetch('/api/status');
     const s = await r.json();
     showSleep(!!s.sleep_active);
+    showQuick(s);
     showOnline(true);
     setCountdowns(s.countdowns || []);
     showInstall(s.https_url || '', s.https_error || '');
@@ -933,10 +952,11 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
 """
 
 
-def render_page(api_url: str, version: str) -> str:
+def render_page(api_url: str, version: str, api_token: str = "") -> str:
     """Vrátí kompletní HTML stránku webového rozhraní."""
     return (_TEMPLATE
             .replace("%%DARK_VARS%%", _css_vars(COLORS_DARK) + _GLASS_DARK)
             .replace("%%LIGHT_VARS%%", _css_vars(_WEB_LIGHT) + _GLASS_LIGHT)
             .replace("%%API_URL%%", api_url)
+            .replace("%%API_TOKEN%%", api_token)
             .replace("%%VERSION%%", version))

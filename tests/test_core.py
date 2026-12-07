@@ -34,6 +34,22 @@ class VersionTests(unittest.TestCase):
             self.assertTrue(os.path.exists(os.path.join(core.BASE_DIR, name)), name)
 
 
+class ConfigTests(unittest.TestCase):
+    def test_broken_config_is_backed_up(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "hub_config.json")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("{rozbité")
+            with mock.patch.object(core, "CONFIG_FILE", path):
+                cfg = core.load_config()
+            self.assertEqual(cfg["countdowns"], core.DEFAULT_CONFIG["countdowns"])
+            self.assertTrue(cfg["api_token"])
+            backups = [n for n in os.listdir(tmp) if ".broken-" in n]
+            self.assertEqual(len(backups), 1)
+            with open(os.path.join(tmp, backups[0]), encoding="utf-8") as f:
+                self.assertEqual(f.read(), "{rozbité")
+
+
 class SleepRestoreTests(unittest.TestCase):
     def test_restore(self):
         future = (datetime.now() + timedelta(minutes=10)).isoformat(timespec="seconds")
@@ -63,6 +79,7 @@ class RainmeterTests(unittest.TestCase):
             mock.patch.object(core, "RAINMETER_TIMER_INC", os.path.join(skin, "@Resources", "Timer.inc")),
             mock.patch.object(core, "RAINMETER_EVENT_INC", os.path.join(skin, "@Resources", "Event.inc")),
             mock.patch.object(core, "_RAINMETER_EXES", []),  # nevolat skutečný Rainmeter
+            mock.patch.object(core, "load_config", lambda: {"api_token": "t"}),
         ]
         for p in self.patches:
             p.start()
@@ -138,6 +155,12 @@ class FakeApp:
     def system_command(self, cmd, ok, fail):
         self.calls.append(cmd)
 
+    def toggle_mute(self):
+        self.calls.append("mute")
+
+    def api_token(self):
+        return "tajne"
+
 
 class ApiTests(unittest.TestCase):
     @classmethod
@@ -154,9 +177,13 @@ class ApiTests(unittest.TestCase):
         cls.server.server_close()
         core.HubApiHandler.app = None
 
-    def get(self, path):
+    def get(self, path, method="GET", token=None):
+        req = urllib.request.Request(self.base + path, method=method,
+                                     data=b"" if method == "POST" else None)
+        if token is not None:
+            req.add_header("X-Hub-Token", token)
         try:
-            with urllib.request.urlopen(self.base + path, timeout=5) as r:
+            with urllib.request.urlopen(req, timeout=5) as r:
                 return r.status, r.headers.get("Content-Type"), r.read()
         except urllib.error.HTTPError as e:
             return e.code, e.headers.get("Content-Type"), e.read()
@@ -175,10 +202,17 @@ class ApiTests(unittest.TestCase):
 
     def test_actions(self):
         self.app.calls.clear()
-        self.get("/api/sleep/start")
-        self.get("/api/sleep/cancel")
-        self.get("/api/system/restart")
-        self.assertEqual(self.app.calls, ["start", "cancel", "shutdown /r /t 0"])
+        for path in ("/api/sleep/start", "/api/sleep/cancel", "/api/mute", "/api/system/restart"):
+            self.assertEqual(self.get(path, "POST", "tajne")[0], 200, path)
+        self.assertEqual(self.app.calls, ["start", "cancel", "mute", "shutdown /r /t 0"])
+
+    def test_actions_need_post_and_token(self):
+        self.app.calls.clear()
+        self.assertEqual(self.get("/api/system/shutdown")[0], 405)              # GET (např. <img>)
+        self.assertEqual(self.get("/api/system/shutdown", "POST")[0], 403)      # bez tokenu
+        self.assertEqual(self.get("/api/system/shutdown", "POST", "spatne")[0], 403)
+        self.assertEqual(self.get("/api/nap", "POST", "tajne")[0], 404)         # atrapa nap neumí
+        self.assertEqual(self.app.calls, [])
 
     def test_cover_path_traversal_blocked(self):
         self.assertEqual(self.get("/covers/..%5Chub_config.json")[0], 404)

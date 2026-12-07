@@ -1,0 +1,23 @@
+{
+  "target_morning": "2026-11-17",
+  "items": [
+    {
+      "id": "item-0",
+      "text": "Svačina pro školu",
+      "checked": false,
+      "auto": false
+    },
+    {
+      "id": "item-1",
+      "text": "Nabít telefon",
+      "checked": false,
+      "auto": false
+    },
+    {
+      "id": "item-2",
+      "text": "Klíče a karty",
+      "checked": false,
+      "auto": false
+    }
+  ]
+}

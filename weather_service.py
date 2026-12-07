@@ -14,6 +14,7 @@ from datetime import date, datetime, timedelta
 import requests
 
 API_URL = "https://api.open-meteo.com/v1/forecast"
+GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search"
 
 # Hodiny zítřka pro přehled ráno / poledne / odpoledne / večer.
 TOMORROW_HOURS = (7, 12, 17, 21)
@@ -53,6 +54,20 @@ WEATHER_CODES = {
 
 def describe_weather_code(code):
     return WEATHER_CODES.get(code, ("Počasí neznámé", "cloud"))
+
+
+def geocode(name: str, timeout: int = 10):
+    """Najde město přes Open-Meteo geocoding. Vrátí {name, label, lat, lon} nebo None."""
+    r = requests.get(GEOCODE_URL, params={"name": name, "count": 1, "language": "cs",
+                                          "format": "json"}, timeout=timeout)
+    r.raise_for_status()
+    results = r.json().get("results") or []
+    if not results:
+        return None
+    p = results[0]
+    parts = [p.get("name"), p.get("admin1"), p.get("country")]
+    return {"name": p["name"], "label": ", ".join(x for x in parts if x),
+            "lat": float(p["latitude"]), "lon": float(p["longitude"])}
 
 
 def fetch_weather(lat: float, lon: float, timeout: int = 10) -> dict:
@@ -120,12 +135,6 @@ def _parse(raw: dict) -> dict:
         "overnight": overnight,
         "tomorrow_hours": tomorrow_hours,
     }
-
-
-def overnight_min_temp(data: dict):
-    if not data or not data.get("overnight"):
-        return None
-    return min(h["temp"] for h in data["overnight"])
 
 
 def load_cache(path: str):
