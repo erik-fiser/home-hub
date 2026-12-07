@@ -29,7 +29,8 @@ RAW_URL = "https://raw.githubusercontent.com/erik-fiser/home-hub/main"
 BASE_DIR = os.path.dirname(sys.executable if getattr(sys, "frozen", False)
                            else os.path.abspath(__file__))
 # Soubory, které instalace do verze 2.3.0 při auto-updatu nestáhnou.
-REQUIRED_FILES = ["core.py", "hub_qt.py", "hub_legacy.py", "fonts/MaterialIcons-Regular.ttf"]
+REQUIRED_FILES = ["core.py", "hub_qt.py", "hub_legacy.py", "hub_tls.py",
+                  "fonts/MaterialIcons-Regular.ttf"]
 QT_MODULES = ("PySide6", "qframelesswindow", "win32gui")
 # Instalují se přímo podle jména – starší instalace mají requirements.txt bez Qt.
 # Stačí PySide6-Essentials; plné PySide6 (WebEngine apod.) má stovky MB navíc.

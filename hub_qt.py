@@ -15,7 +15,7 @@ import threading
 from datetime import datetime, timedelta
 from http.server import ThreadingHTTPServer
 
-from PySide6.QtCore import (QEasingCurve, QEvent, QObject, QPointF, QRectF, QSize, Qt, QTimer,
+from PySide6.QtCore import (QBuffer, QByteArray, QEasingCurve, QEvent, QIODevice, QObject, QPointF, QRectF, QSize, Qt, QTimer,
                             QVariantAnimation, Signal)
 from PySide6.QtGui import (QAction, QColor, QFont, QFontDatabase, QIcon, QImage, QIntValidator,
                            QLinearGradient, QPainter, QPainterPath, QPen, QPixmap, QPolygonF)
@@ -29,10 +29,11 @@ import win32gui
 
 import autostart
 import core
+import hub_tls
 import weather_service
 from core import VERSION
 from theme import COLORS_DARK as C, ICONS, MATERIAL_FONT_PATH
-from web_ui import render_page
+from web_ui import ICON_PATHS, render_page
 
 # Barva a průhlednost acrylicu za okny (RGBA hex) – čím nižší alfa, tím víc prosvítá plocha.
 ACRYLIC_TINT = "101218D2"
@@ -121,6 +122,29 @@ def app_icon() -> QIcon:
     p.drawRect(QRectF(size * 0.33, size * 0.46, size * 0.34, size * 0.34))
     p.end()
     return QIcon(pm)
+
+
+def web_icon_png(size: int) -> bytes:
+    """Ikona pro plochu telefonu (PWA): domek na jantarovém čtverci přes celou plochu –
+    rohy si zaoblí systém sám, domek je uvnitř bezpečné zóny pro maskované ikony."""
+    img = QImage(size, size, QImage.Format.Format_ARGB32)
+    p = QPainter(img)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    bg = QLinearGradient(QPointF(0, 0), QPointF(0, size))
+    bg.setColorAt(0, QColor("#F7B45A"))
+    bg.setColorAt(1, QColor("#E2952F"))
+    p.fillRect(QRectF(0, 0, size, size), bg)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor("#FFFFFF"))
+    p.drawPolygon(QPolygonF([QPointF(size * 0.5, size * 0.26), QPointF(size * 0.72, size * 0.47),
+                             QPointF(size * 0.28, size * 0.47)]))
+    p.drawRect(QRectF(size * 0.365, size * 0.47, size * 0.27, size * 0.25))
+    p.end()
+    data = QByteArray()
+    buf = QBuffer(data)
+    buf.open(QIODevice.OpenModeFlag.WriteOnly)
+    img.save(buf, "PNG")
+    return bytes(data)
 
 
 # ────────────────────────────────────────────────────────────
@@ -950,11 +974,16 @@ class HubWindow(AcrylicWindow):
         self._muted = False
         self._nap_remaining = None
         self._api_server = None
+        self._https_server = None     # stejné API přes HTTPS na portu o 1 vyšším
+        self._https_error = ""        # proč HTTPS neběží (ukáže se v Nastavení i na webu)
         self._api_running = False
         self._api_port = int(self._cfg.get("api_port", 8765))
         self._weather_refs = []
         self._charts = []
         self._chart_updated = []
+
+        # Ikony pro web kreslíme předem tady v UI vlákně; server je pak jen posílá.
+        self._web_icons = {size: web_icon_png(size) for size in set(ICON_PATHS.values())}
 
         self._bridge = _Bridge()
         self._bridge.call.connect(lambda fn: fn())
@@ -1185,6 +1214,7 @@ class HubWindow(AcrylicWindow):
         grid.addWidget(self._build_chart_widget(), 1, 0)
         self._countdown = CountdownWidget(self._edit_countdown)
         self._countdown.set_timers(self._cfg.get("countdowns", []))
+        core.publish_rainmeter_event(self._cfg.get("countdowns", []))
         grid.addWidget(self._countdown, 1, 1)
         grid.addLayout(self._build_quick_actions(), 2, 0, 1, 2)
         grid.setColumnStretch(0, 3)
@@ -1664,6 +1694,7 @@ class HubWindow(AcrylicWindow):
             self._status("Nepodařilo se uložit.", C["err"], "warning")
         self._rebuild_timer_rows()
         self._countdown.set_timers(self._cfg["countdowns"])
+        core.publish_rainmeter_event(self._cfg["countdowns"])
 
     def _edit_countdown(self, t):
         self._load_form(t)
@@ -1856,9 +1887,38 @@ class HubWindow(AcrylicWindow):
             "sleep_active": self._sleep_active,
             "api_running": self._api_running,
             "api_url": core.local_api_url(self._api_port),
+            "https_url": self._https_url(),
+            "https_error": self._https_error,
             "last_action": self._last_action,
             "version": VERSION,
+            "countdowns": self.countdowns_payload(),
         }
+
+    def _https_url(self):
+        if self._https_server is None:
+            return ""
+        return core.local_api_url(self._https_server.server_address[1], "https")
+
+    def ca_cert_pem(self):
+        return hub_tls.ca_cert_pem() if self._https_server is not None else None
+
+    def web_icon_png(self, size):
+        return self._web_icons.get(size)
+
+    def countdowns_payload(self):
+        """Odpočty pro web: jen platné, seřazené podle data (stejně jako na přehledu)."""
+        out = []
+        for t in self._cfg.get("countdowns", []):
+            when = parse_when(t.get("when"))
+            if when is None:
+                continue
+            cover = os.path.basename(t.get("cover") or "")
+            if cover and not os.path.exists(core.cover_path(cover)):
+                cover = ""
+            out.append({"title": t.get("title", ""), "venue": t.get("venue", ""),
+                        "when": when.isoformat(timespec="seconds"),
+                        "cover": cover, "focus": list(timer_focus(t))})
+        return sorted(out, key=lambda t: t["when"])
 
     def system_command(self, command, ok_msg, fail_msg):
         if core.run_command(command):
@@ -1885,9 +1945,31 @@ class HubWindow(AcrylicWindow):
         self._cfg["api_port"] = port
         self._cfg["api_enabled"] = True
         url = core.local_api_url(port)
+        self._https_error = self._start_https_server(port + 1) or ""
         self._btn_api.set_content("Zastavit API")
-        self._lbl_api.setText(f"API: {url}")
-        self._status(f"API spuštěno na {url}", C["ok"], "done")
+        if self._https_error:
+            self._lbl_api.setText(f"API: {url} · HTTPS neběží: {self._https_error}")
+            self._status(f"API spuštěno na {url} · HTTPS neběží: {self._https_error}",
+                         C["warn"], "warning")
+        else:
+            self._lbl_api.setText(f"API: {url} · {self._https_url()}")
+            self._status(f"API spuštěno na {url}", C["ok"], "done")
+
+    def _start_https_server(self, port):
+        """Spustí HTTPS vedle HTTP (kvůli instalaci webu jako aplikace v telefonu).
+        Vrací text chyby, nebo None. HTTP běží dál i bez něj."""
+        try:
+            hub_tls.ensure_certs(hub_tls.local_hosts(core.local_ip()))
+        except Exception as e:
+            return f"certifikát se nepodařilo vytvořit ({type(e).__name__}: {e})"
+        try:
+            self._https_server = hub_tls.TLSServer(("0.0.0.0", port), core.HubApiHandler)
+        except OSError as e:
+            return f"port {port} nejde otevřít ({e})"
+        except Exception as e:
+            return f"{type(e).__name__}: {e}"
+        threading.Thread(target=self._https_server.serve_forever, daemon=True).start()
+        return None
 
     def _stop_api_server(self):
         if self._api_server is not None:
@@ -1898,6 +1980,14 @@ class HubWindow(AcrylicWindow):
                 pass
             self._api_server = None
             self._status("API zastaveno.", C["warn"], "warning")
+        if self._https_server is not None:
+            try:
+                self._https_server.shutdown()
+                self._https_server.server_close()
+            except Exception:
+                pass
+            self._https_server = None
+        self._https_error = ""
         self._api_running = False
         self._cfg["api_enabled"] = False
         self._btn_api.set_content("Spustit API")
