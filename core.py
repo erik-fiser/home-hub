@@ -23,7 +23,7 @@ from palette import MATERIAL_FONT_PATH
 # ────────────────────────────────────────────────────────────
 #  VERZE  +  GITHUB
 # ────────────────────────────────────────────────────────────
-VERSION       = "2.6.0"
+VERSION       = "2.7.0"
 GITHUB_USER   = "erik-fiser"
 GITHUB_REPO   = "home-hub"
 GITHUB_BRANCH = "main"
@@ -53,12 +53,11 @@ DEFAULT_CONFIG = {
     "dimmer_path": "", "sleep_minutes": 90,
     "api_enabled": True, "api_port": 8765,
     "autostart": False, "minimize_to_tray": True,
-    # Dambořice – ověřeno (mistopisy.cz, wikipedia.org)
-    "weather_lat": 49.0383, "weather_lon": 16.9175, "weather_city": "Dambořice",
-    "countdowns": [
-        {"title": "Avengers: Doomsday", "venue": "Olympia",
-         "when": "2026-12-17T21:00", "cover": ""},
-    ],
+    # Výchozí město – vlastní se nastaví v Nastavení → Počasí
+    "weather_lat": 50.0755, "weather_lon": 14.4378, "weather_city": "Praha",
+    # Oslovení v pozdravu (5. pád), prázdné = bez jména
+    "user_name": "",
+    "countdowns": [],
 }
 
 
@@ -135,7 +134,6 @@ def save_config(cfg: dict) -> bool:
 # ────────────────────────────────────────────────────────────
 #  TEXTY
 # ────────────────────────────────────────────────────────────
-USER_NAME_VOCATIVE = "Eriku"
 WEEKDAYS_CZ = ["PONDĚLÍ", "ÚTERÝ", "STŘEDA", "ČTVRTEK", "PÁTEK", "SOBOTA", "NEDĚLE"]
 MONTHS_CZ_GEN = ["LEDNA", "ÚNORA", "BŘEZNA", "DUBNA", "KVĚTNA", "ČERVNA",
                  "ČERVENCE", "SRPNA", "ZÁŘÍ", "ŘÍJNA", "LISTOPADU", "PROSINCE"]
@@ -160,7 +158,7 @@ def czech_day_title(day: datetime) -> str:
             f"{MONTHS_CZ_GEN[day.month - 1].lower()}")
 
 
-def greeting(now: datetime) -> str:
+def greeting(now: datetime, name: str = "") -> str:
     h = now.hour
     if 5 <= h < 10:
         part = "Dobré ráno"
@@ -168,7 +166,7 @@ def greeting(now: datetime) -> str:
         part = "Dobrý den"
     else:
         part = "Dobrý večer"
-    return f"{part}, {USER_NAME_VOCATIVE}"
+    return f"{part}, {name}" if name else part
 
 
 def shutdown_time_text(minutes: int, now: datetime = None) -> str:

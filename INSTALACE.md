@@ -95,7 +95,7 @@ ukáže po najetí myší):
 - **Rainmeter** – stav a odkaz na složku se skinem
 - **Nastavení** – API pro telefon, autostart, skrytí do lišty, aktualizace
 
-Počasí (Open-Meteo, bez API klíče) je přednastavené na Dambořice.
+Počasí (Open-Meteo, bez API klíče) je přednastavené na Prahu – vlastní město nastavíš v Nastavení → Počasí. Oslovení v pozdravu nastavíš v `hub_config.json` klíčem `"user_name"` (např. `"Jano"`).
 Změnit souřadnice jde přímo v `hub_config.json` (klíče `weather_lat`,
 `weather_lon`, `weather_city`).
 
@@ -125,7 +125,7 @@ prvním startu), spustí se automaticky starší rozhraní (`hub_legacy.py`).
 
 1. Otevři `hub_context_menu.reg` v **Notepad**
 2. Nahraď `C:\\Tools\\home-hub` skutečnou složkou s hubem
-   > ⚠️ Lomítka musí být **zdvojená**: `C:\\Users\\Erik\\home-hub`
+   > ⚠️ Lomítka musí být **zdvojená**: `C:\\Users\\Jan\\home-hub`
    > Položka spouští `spustit.vbs` (bez konzole). Když hub už běží, jen ukáže okno.
 3. Ulož soubor
 4. Dvakrát klikni → **Ano** → **OK**

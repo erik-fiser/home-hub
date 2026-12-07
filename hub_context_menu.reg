@@ -6,7 +6,7 @@ Windows Registry Editor Version 5.00
 ;  PŘED SPUŠTĚNÍM:
 ;    1. Otevři tento soubor v Notepad
 ;    2. Nahraď C:\\Tools\\home-hub skutečnou složkou s hubem
-;       (zpětná lomítka musí být zdvojená: C:\\Users\\Erik\\home-hub)
+;       (zpětná lomítka musí být zdvojená: C:\\Users\\Jan\\home-hub)
 ;    3. Ulož a dvakrát klikni → Ano → OK
 ;
 ;  Když hub už běží, druhé spuštění jen ukáže jeho okno.

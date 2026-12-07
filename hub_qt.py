@@ -965,8 +965,8 @@ class HubWindow(AcrylicWindow):
         self.windowEffect.setAcrylicEffect(self.winId(), ACRYLIC_TINT)
 
         self._cfg = core.load_config()
-        self._lat = float(self._cfg.get("weather_lat", 49.0383))
-        self._lon = float(self._cfg.get("weather_lon", 16.9175))
+        self._lat = float(self._cfg.get("weather_lat", 50.0755))
+        self._lon = float(self._cfg.get("weather_lon", 14.4378))
         self._weather = weather_service.load_cache(core.WEATHER_CACHE_FILE)
         self._last_action = "Žádná akce ještě nebyla spuštěna"
         self._quitting = False
@@ -1404,7 +1404,7 @@ class HubWindow(AcrylicWindow):
 
     def _build_page_weather(self):
         scroll, lay = self._page_container()
-        city = self._cfg.get("weather_city", "Dambořice")
+        city = self._cfg.get("weather_city", "Praha")
         lay.addWidget(self._build_weather_widget(f"Zítřejší předpověď · {city}", refreshable=True))
         lay.addWidget(self._build_chart_widget(), 1)
         return scroll
@@ -1728,7 +1728,7 @@ class HubWindow(AcrylicWindow):
         now = datetime.now()
         self._lbl_clock.setText(now.strftime("%H:%M"))
         self._lbl_date.setText(core.czech_date_header(now))
-        self._lbl_greeting.setText(core.greeting(now))
+        self._lbl_greeting.setText(core.greeting(now, self._cfg.get("user_name", "")))
         if not self._sleep_active:
             self._lbl_until.setText(f"Vypnutí v {core.shutdown_time_text(self._minutes(), now)}")
 

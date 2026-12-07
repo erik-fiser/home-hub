@@ -58,7 +58,7 @@ BASE_DIR    = os.path.dirname(sys.executable if getattr(sys, "frozen", False)
 CONFIG_FILE        = os.path.join(BASE_DIR, "hub_config.json")
 WEATHER_CACHE_FILE = os.path.join(BASE_DIR, "weather_cache.json")
 
-USER_NAME_VOCATIVE = "Eriku"
+USER_NAME_VOCATIVE = ""
 _WEEKDAYS_CZ = ["PONDĚLÍ", "ÚTERÝ", "STŘEDA", "ČTVRTEK", "PÁTEK", "SOBOTA", "NEDĚLE"]
 _MONTHS_CZ_GEN = ["LEDNA", "ÚNORA", "BŘEZNA", "DUBNA", "KVĚTNA", "ČERVNA",
                   "ČERVENCE", "SRPNA", "ZÁŘÍ", "ŘÍJNA", "LISTOPADU", "PROSINCE"]
@@ -76,16 +76,15 @@ def _greeting(now: datetime) -> str:
         part = "Dobrý den"
     else:
         part = "Dobrý večer"
-    return f"{part}, {USER_NAME_VOCATIVE}"
+    return f"{part}, {USER_NAME_VOCATIVE}" if USER_NAME_VOCATIVE else part
 
 
 def load_config() -> dict:
     d = {"dimmer_path": "", "sleep_minutes": 90,
          "api_enabled": True, "api_port": 8765,
          "autostart": False, "minimize_to_tray": True,
-         # Dambořice – ověřeno (mistopisy.cz, wikipedia.org)
-         "weather_lat": 49.0383, "weather_lon": 16.9175,
-         "weather_city": "Dambořice"}
+         "weather_lat": 50.0755, "weather_lon": 14.4378,
+         "weather_city": "Praha"}
     try:
         if os.path.exists(CONFIG_FILE):
             with open(CONFIG_FILE, "r", encoding="utf-8") as f:
@@ -239,8 +238,8 @@ class HubApp(ctk.CTk):
         apply_acrylic(self)
 
         # Počasí + briefing
-        self._weather_lat = float(self._cfg.get("weather_lat", 49.0383))
-        self._weather_lon = float(self._cfg.get("weather_lon", 16.9175))
+        self._weather_lat = float(self._cfg.get("weather_lat", 50.0755))
+        self._weather_lon = float(self._cfg.get("weather_lon", 14.4378))
         self._weather_data = weather_service.load_cache(WEATHER_CACHE_FILE)
 
         # Rychlé akce
@@ -668,7 +667,7 @@ class HubApp(ctk.CTk):
         page = ctk.CTkScrollableFrame(parent, fg_color="transparent")
         page.grid(row=0, column=0, sticky="nsew")
 
-        city = self._cfg.get("weather_city", "Dambořice")
+        city = self._cfg.get("weather_city", "Praha")
         card = ctk.CTkFrame(page, corner_radius=16, **card_colors())
         card.pack(fill="x", pady=(0, 16))
         self._section_title(card, f"Zítřejší předpověď – {city}")
