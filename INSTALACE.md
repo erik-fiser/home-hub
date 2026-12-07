@@ -108,15 +108,16 @@ prvním startu), spustí se automaticky starší rozhraní (`hub_legacy.py`).
 
 1. Stáhni a nainstaluj **Rainmeter** z rainmeter.net (pokud ho ještě nemáš)
 2. Vytvoř složku: `Dokumenty\Rainmeter\Skins\DomacíHub\`
-3. Zkopíruj `DomacíHub.ini` do té složky
-4. Otevři `DomacíHub.ini` v Notepad a nastav cesty:
-   ```ini
-   DimmerPath=C:\...cesta k Dimmer.exe...
-   HubExePath=C:\Tools\hub.py
-   SleepSeconds=5400             ← 90 minut = 5400 sekund
-   ```
-5. Rainmeter → pravé kliknutí na ikonu v systray → Manage → Skins → DomacíHub → **Load**
-6. Widget přetáhni na místo kde ho chceš mít
+3. Zkopíruj `DomacíHub.ini` do té složky a `fonts\MaterialIcons-Regular.ttf`
+   do podsložky `@Resources\Fonts\`
+4. Pozadí kreslí plugin **FrostedGlass** – nainstaluje ho skin SystemFetch.
+5. Widget ukazuje nejbližší událost z Odpočtů a odpočet do vypnutí – obojí
+   mu zapisuje hub (do `@Resources\Event.inc` a `Timer.inc`). Tlačítka
+   ovládají hub přes API, takže hub musí běžet se zapnutým API (port 8765).
+6. Při úpravě `DomacíHub.ini` ho ukládej v kódování **UTF-16 LE**,
+   jinak Rainmeter rozbije diakritiku.
+7. Rainmeter → pravé kliknutí na ikonu v systray → Manage → Skins → DomacíHub → **Load**
+8. Widget přetáhni na místo kde ho chceš mít
 
 ---
 

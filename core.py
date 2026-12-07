@@ -22,7 +22,7 @@ from theme import MATERIAL_FONT_PATH
 # ────────────────────────────────────────────────────────────
 #  VERZE  +  GITHUB
 # ────────────────────────────────────────────────────────────
-VERSION       = "2.5.0"
+VERSION       = "2.6.0"
 GITHUB_USER   = "erik-fiser"
 GITHUB_REPO   = "home-hub"
 GITHUB_BRANCH = "main"
