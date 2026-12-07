@@ -1071,7 +1071,8 @@ class HubApp(ctk.CTk):
                 core.download_update_files()
                 core.restart_process()
             except Exception as e:
-                self.after(0, lambda: self._status(f"Update selhal: {e}", C_ERR, "warning"))
+                msg = f"Update selhal: {e}"
+                self.after(0, lambda: self._status(msg, C_ERR, "warning"))
                 self.after(0, lambda: self._btn_sleep.configure(state="normal"))
 
         threading.Thread(target=_run, daemon=True).start()

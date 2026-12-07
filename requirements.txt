@@ -1,9 +1,9 @@
 customtkinter
-psutil
 pystray
 pillow
 requests
 pywinstyles
 PySide6-Essentials
 PySideSix-Frameless-Window
+pywin32
 cryptography

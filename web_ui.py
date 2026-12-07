@@ -31,7 +31,7 @@ Hub proto běží i přes HTTPS (port o 1 vyšší, viz hub_tls.py) a karta
 
 import json
 
-from theme import COLORS_DARK, COLORS_LIGHT
+from palette import COLORS_DARK, COLORS_LIGHT
 
 # Světlý režim webu drží jantarový accent aplikace (COLORS_LIGHT má modrý
 # z původního rozhraní).

@@ -26,13 +26,14 @@ from qframelesswindow import AcrylicWindow, TitleBar, TitleBarButton
 from qframelesswindow.utils import toggleMaxState
 import win32con
 import win32gui
+from PySide6.QtNetwork import QLocalServer, QLocalSocket
 
 import autostart
 import core
 import hub_tls
 import weather_service
 from core import VERSION
-from theme import COLORS_DARK as C, ICONS, MATERIAL_FONT_PATH
+from palette import COLORS_DARK as C, ICONS, MATERIAL_FONT_PATH
 from web_ui import ICON_PATHS, render_page
 
 # Barva a průhlednost acrylicu za okny (RGBA hex) – čím nižší alfa, tím víc prosvítá plocha.
@@ -969,8 +970,9 @@ class HubWindow(AcrylicWindow):
         self._weather = weather_service.load_cache(core.WEATHER_CACHE_FILE)
         self._last_action = "Žádná akce ještě nebyla spuštěna"
         self._quitting = False
-        self._sleep_active = False
-        self._sleep_deadline = None
+        # Časovač vypnutí přežije restart hubu (update, pád) – Windows ho drží dál.
+        self._sleep_deadline = core.restore_sleep_deadline(self._cfg)
+        self._sleep_active = self._sleep_deadline is not None
         self._muted = False
         self._nap_remaining = None
         self._api_server = None
@@ -1736,6 +1738,7 @@ class HubWindow(AcrylicWindow):
         self._sleep_active = True
         self._sleep_deadline = datetime.now() + timedelta(minutes=mins)
         self._cfg["sleep_minutes"] = mins
+        self._cfg["sleep_deadline"] = self._sleep_deadline.isoformat(timespec="seconds")
         core.save_config(self._cfg)
         self._sync_sleep_ui()
         self._status(f"Spuštěno: {mins} min{dimmer}", C["ok"], "schedule")
@@ -1744,6 +1747,8 @@ class HubWindow(AcrylicWindow):
         core.cancel_shutdown()
         self._sleep_active = False
         self._sleep_deadline = None
+        self._cfg.pop("sleep_deadline", None)
+        core.save_config(self._cfg)
         self._sync_sleep_ui()
         self._status("Časovač zrušen – monitor probuzen.", C["warn"], "warning")
 
@@ -1998,6 +2003,10 @@ class HubWindow(AcrylicWindow):
             self._stop_api_server()
         else:
             self._start_api_server()
+        core.save_config(self._cfg)
+        self._switch_api.blockSignals(True)
+        self._switch_api.setChecked(self._api_running)
+        self._switch_api.blockSignals(False)
 
     # ── Nastavení ────────────────────────────────────────────
 
@@ -2031,6 +2040,9 @@ class HubWindow(AcrylicWindow):
         except ValueError:
             self._cfg["api_port"] = 8765
         ok = core.save_config(self._cfg)
+        if ok and self._api_running and self._cfg["api_port"] != self._api_port:
+            self._stop_api_server()        # nový port – server spustit znovu
+            self._cfg["api_enabled"] = True
         if ok and self._cfg["api_enabled"] and not self._api_running:
             self._start_api_server()
         elif ok and not self._cfg["api_enabled"] and self._api_running:
@@ -2069,7 +2081,8 @@ class HubWindow(AcrylicWindow):
             try:
                 core.download_update_files()
             except Exception as e:
-                self.queue(lambda: self._status(f"Update selhal: {e}", C["err"], "warning"))
+                msg = f"Update selhal: {e}"
+                self.queue(lambda: self._status(msg, C["err"], "warning"))
                 self.queue(lambda: self._btn_cta.setEnabled(True))
                 return
             self.queue(self._restart_after_update)
@@ -2193,12 +2206,35 @@ QScrollBar::add-page, QScrollBar::sub-page {{ background: none; }}
 """
 
 
+INSTANCE_KEY = "DomaciHub-single-instance"
+
+
+def _activate_running_instance() -> bool:
+    """Když už hub běží, požádá ho o zobrazení okna a vrátí True."""
+    sock = QLocalSocket()
+    sock.connectToServer(INSTANCE_KEY)
+    if not sock.waitForConnected(300):
+        return False
+    sock.write(b"show")
+    sock.waitForBytesWritten(300)
+    sock.disconnectFromServer()
+    return True
+
+
 def main():
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
+    # Jen jedna instance – druhé spuštění (plocha, Rainmeter, autostart) jen ukáže okno.
+    if _activate_running_instance():
+        return
+    QLocalServer.removeServer(INSTANCE_KEY)
+    instance_server = QLocalServer(app)
+    instance_server.listen(INSTANCE_KEY)
     QFontDatabase.addApplicationFont(MATERIAL_FONT_PATH)
     app.setStyleSheet(STYLESHEET)
     win = HubWindow()
+    instance_server.newConnection.connect(
+        lambda: (instance_server.nextPendingConnection(), win._restore_from_tray()))
     if win.start_minimized:
         win.minimize_to_tray()
     else:

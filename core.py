@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler
 from urllib.parse import unquote, urlparse
 
 import web_ui
-from theme import MATERIAL_FONT_PATH
+from palette import MATERIAL_FONT_PATH
 
 # ────────────────────────────────────────────────────────────
 #  VERZE  +  GITHUB
@@ -31,9 +31,10 @@ RAW_URL     = f"https://raw.githubusercontent.com/{GITHUB_USER}/{GITHUB_REPO}/{G
 VERSION_URL = f"{RAW_URL}/version.txt"
 # Soubory, které auto-update stahuje – při přidání nového modulu ho přidej i sem
 # (a když je nový modul potřeba už při startu, i do REQUIRED_FILES v hub.py).
-UPDATE_FILES = ["hub.py", "hub_qt.py", "core.py", "hub_legacy.py", "theme.py", "tray.py",
+UPDATE_FILES = ["hub.py", "hub_qt.py", "core.py", "hub_legacy.py", "theme.py", "tray.py", "palette.py",
                 "autostart.py", "web_ui.py", "weather_service.py", "briefing.py", "hub_tls.py",
-                "requirements.txt"]
+                "requirements.txt", "spustit.vbs", "DomacíHub.ini",
+                "fonts/MaterialIcons-Regular.ttf"]
 
 # ────────────────────────────────────────────────────────────
 #  CESTY A KONFIGURACE  (lokální hub_config.json – není na GitHubu)
@@ -250,6 +251,8 @@ def publish_rainmeter_event(countdowns: list) -> None:
     else:
         values = {"EventTitle": "Žádná událost", "EventVenue": "", "EventDate": "",
                   "EventTime": 0, "EventCover": ""}
+    # Ozubené kolečko ve widgetu spouští hub (běžící instance jen ukáže okno)
+    values["HubLauncher"] = os.path.join(BASE_DIR, "spustit.vbs")
     try:
         os.makedirs(os.path.dirname(RAINMETER_EVENT_INC), exist_ok=True)
         with open(RAINMETER_EVENT_INC, "w", encoding="utf-16") as f:
@@ -324,9 +327,10 @@ def download_update_files() -> None:
     staged = []
     try:
         for name in UPDATE_FILES:
-            dest = os.path.join(BASE_DIR, name)
+            dest = os.path.join(BASE_DIR, *name.split("/"))
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
             tmp = dest + ".new"
-            urllib.request.urlretrieve(f"{RAW_URL}/{name}", tmp)
+            urllib.request.urlretrieve(f"{RAW_URL}/{urllib.request.quote(name)}", tmp)
             staged.append((tmp, dest))
     except Exception:
         for tmp, _ in staged:
@@ -340,7 +344,19 @@ def download_update_files() -> None:
 
 
 def restart_process() -> None:
-    os.execv(sys.executable, [sys.executable] + sys.argv)
+    """Spustí hub znovu a ukončí tento proces. os.execv na Windows nekótuje
+    argumenty (cesta s mezerou se rozpadne), proto nový proces + exit."""
+    subprocess.Popen([sys.executable] + sys.argv, cwd=BASE_DIR)
+    os._exit(0)
+
+
+def restore_sleep_deadline(cfg: dict):
+    """Čas vypnutí uložený při spuštění večerního režimu, pokud ještě neuplynul."""
+    try:
+        deadline = datetime.fromisoformat(cfg.get("sleep_deadline") or "")
+    except ValueError:
+        return None
+    return deadline if deadline > datetime.now() else None
 
 
 # ────────────────────────────────────────────────────────────

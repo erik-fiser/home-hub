@@ -124,10 +124,9 @@ prvním startu), spustí se automaticky starší rozhraní (`hub_legacy.py`).
 ## Krok 7 – Pravé kliknutí na ploše
 
 1. Otevři `hub_context_menu.reg` v **Notepad**
-2. Na dvou místech nahraď `C:\\Tools\\hub.exe` skutečnou cestou
-   > ⚠️ Lomítka musí být **zdvojená**: `C:\\Users\\Erik\\hub.py`
-   > Pro spuštění .py souboru jako příkaz použij:
-   > `"pythonw.exe" "C:\\Tools\\hub.py"` (pythonw = spustí bez konzole)
+2. Nahraď `C:\\Tools\\home-hub` skutečnou složkou s hubem
+   > ⚠️ Lomítka musí být **zdvojená**: `C:\\Users\\Erik\\home-hub`
+   > Položka spouští `spustit.vbs` (bez konzole). Když hub už běží, jen ukáže okno.
 3. Ulož soubor
 4. Dvakrát klikni → **Ano** → **OK**
 5. Pravé kliknutí na ploše → **Domácí Hub** ✓

@@ -5,9 +5,11 @@ Windows Registry Editor Version 5.00
 ; ────────────────────────────────────────────────────────────────
 ;  PŘED SPUŠTĚNÍM:
 ;    1. Otevři tento soubor v Notepad
-;    2. Nahraď C:\\Tools\\hub.exe skutečnou cestou k tvému hub.exe
-;       (zpětná lomítka musí být zdvojená: C:\\Users\\Erik\\hub.exe)
+;    2. Nahraď C:\\Tools\\home-hub skutečnou složkou s hubem
+;       (zpětná lomítka musí být zdvojená: C:\\Users\\Erik\\home-hub)
 ;    3. Ulož a dvakrát klikni → Ano → OK
+;
+;  Když hub už běží, druhé spuštění jen ukáže jeho okno.
 ;
 ;  Jak odinstalovat:
 ;    Spusť druhý .reg soubor (hub_context_menu_uninstall.reg)
@@ -17,8 +19,8 @@ Windows Registry Editor Version 5.00
 
 [HKEY_CLASSES_ROOT\DesktopBackground\Shell\DomacHub]
 @="Domácí Hub"
-"Icon"="C:\\Tools\\hub.exe,0"
+"Icon"="imageres.dll,-1023"
 "Position"="Top"
 
 [HKEY_CLASSES_ROOT\DesktopBackground\Shell\DomacHub\command]
-@="\"C:\\Tools\\hub.exe\""
+@="wscript.exe \"C:\\Tools\\home-hub\\spustit.vbs\""

@@ -29,7 +29,7 @@ RAW_URL = "https://raw.githubusercontent.com/erik-fiser/home-hub/main"
 BASE_DIR = os.path.dirname(sys.executable if getattr(sys, "frozen", False)
                            else os.path.abspath(__file__))
 # Soubory, které instalace do verze 2.3.0 při auto-updatu nestáhnou.
-REQUIRED_FILES = ["core.py", "hub_qt.py", "hub_legacy.py", "hub_tls.py",
+REQUIRED_FILES = ["core.py", "hub_qt.py", "hub_legacy.py", "hub_tls.py", "palette.py",
                   "fonts/MaterialIcons-Regular.ttf"]
 QT_MODULES = ("PySide6", "qframelesswindow", "win32gui")
 # Instalují se přímo podle jména – starší instalace mají requirements.txt bez Qt.
@@ -124,7 +124,8 @@ def main() -> None:
             # Nově nainstalovaný pywin32 se zapíná přes .pth soubor jen při startu
             # Pythonu – proto restart; proměnná prostředí brání nekonečné smyčce.
             os.environ[_RESTARTED_ENV] = "1"
-            os.execv(sys.executable, [sys.executable] + sys.argv)
+            subprocess.Popen([sys.executable] + sys.argv)
+            sys.exit(0)
 
     if _qt_available():
         try:
