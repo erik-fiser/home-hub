@@ -26,13 +26,14 @@ from qframelesswindow import AcrylicWindow, TitleBar, TitleBarButton
 from qframelesswindow.utils import toggleMaxState
 import win32con
 import win32gui
+from PySide6.QtNetwork import QLocalServer, QLocalSocket
 
 import autostart
 import core
 import hub_tls
 import weather_service
 from core import VERSION
-from theme import COLORS_DARK as C, ICONS, MATERIAL_FONT_PATH
+from palette import COLORS_DARK as C, ICONS, MATERIAL_FONT_PATH
 from web_ui import ICON_PATHS, render_page
 
 # Barva a průhlednost acrylicu za okny (RGBA hex) – čím nižší alfa, tím víc prosvítá plocha.
@@ -964,14 +965,15 @@ class HubWindow(AcrylicWindow):
         self.windowEffect.setAcrylicEffect(self.winId(), ACRYLIC_TINT)
 
         self._cfg = core.load_config()
-        self._lat = float(self._cfg.get("weather_lat", 49.0383))
-        self._lon = float(self._cfg.get("weather_lon", 16.9175))
+        self._lat = float(self._cfg.get("weather_lat", 50.0755))
+        self._lon = float(self._cfg.get("weather_lon", 14.4378))
         self._weather = weather_service.load_cache(core.WEATHER_CACHE_FILE)
         self._last_action = "Žádná akce ještě nebyla spuštěna"
         self._quitting = False
-        self._sleep_active = False
-        self._sleep_deadline = None
-        self._muted = False
+        # Časovač vypnutí přežije restart hubu (update, pád) – Windows ho drží dál.
+        self._sleep_deadline = core.restore_sleep_deadline(self._cfg)
+        self._sleep_active = self._sleep_deadline is not None
+        self._muted = bool(core.get_mute())
         self._nap_remaining = None
         self._api_server = None
         self._https_server = None     # stejné API přes HTTPS na portu o 1 vyšším
@@ -1004,8 +1006,13 @@ class HubWindow(AcrylicWindow):
 
         self._set_active("overview")
         self._sync_sleep_ui()
+        self._sync_mute_tile()
         self._render_weather()
         self._tick()
+
+        mute_timer = QTimer(self)
+        mute_timer.timeout.connect(self._poll_mute)
+        mute_timer.start(2000)
 
         clock = QTimer(self)
         clock.timeout.connect(self._tick)
@@ -1397,7 +1404,7 @@ class HubWindow(AcrylicWindow):
 
     def _build_page_weather(self):
         scroll, lay = self._page_container()
-        city = self._cfg.get("weather_city", "Dambořice")
+        city = self._cfg.get("weather_city", "Praha")
         lay.addWidget(self._build_weather_widget(f"Zítřejší předpověď · {city}", refreshable=True))
         lay.addWidget(self._build_chart_widget(), 1)
         return scroll
@@ -1456,6 +1463,21 @@ class HubWindow(AcrylicWindow):
         port_row.addWidget(self._btn_api)
         al.addLayout(port_row)
         lay.addWidget(api)
+
+        weather, wl, _ = self._card("partly_cloudy", "Počasí")
+        wl.addWidget(label("Město pro předpověď – napiš název a dej Najít.", 12, C["text_sub"]))
+        city_row = QHBoxLayout()
+        city_row.setSpacing(10)
+        self._entry_city = self._line_edit(self._cfg.get("weather_city", ""), "Např. Brno")
+        self._entry_city.returnPressed.connect(self._search_city)
+        city_row.addWidget(self._entry_city, 1)
+        btn_city = GlassButton("Najít", icon_key="search", height=40)
+        btn_city.clicked.connect(self._search_city)
+        city_row.addWidget(btn_city)
+        wl.addLayout(city_row)
+        self._lbl_city = label(self._city_text(), 12, C["text_sub"])
+        wl.addWidget(self._lbl_city)
+        lay.addWidget(weather)
 
         behavior, bl, _ = self._card("settings", "Chování aplikace")
         self._switch_autostart = GlassSwitch()
@@ -1706,7 +1728,7 @@ class HubWindow(AcrylicWindow):
         now = datetime.now()
         self._lbl_clock.setText(now.strftime("%H:%M"))
         self._lbl_date.setText(core.czech_date_header(now))
-        self._lbl_greeting.setText(core.greeting(now))
+        self._lbl_greeting.setText(core.greeting(now, self._cfg.get("user_name", "")))
         if not self._sleep_active:
             self._lbl_until.setText(f"Vypnutí v {core.shutdown_time_text(self._minutes(), now)}")
 
@@ -1736,6 +1758,7 @@ class HubWindow(AcrylicWindow):
         self._sleep_active = True
         self._sleep_deadline = datetime.now() + timedelta(minutes=mins)
         self._cfg["sleep_minutes"] = mins
+        self._cfg["sleep_deadline"] = self._sleep_deadline.isoformat(timespec="seconds")
         core.save_config(self._cfg)
         self._sync_sleep_ui()
         self._status(f"Spuštěno: {mins} min{dimmer}", C["ok"], "schedule")
@@ -1744,6 +1767,8 @@ class HubWindow(AcrylicWindow):
         core.cancel_shutdown()
         self._sleep_active = False
         self._sleep_deadline = None
+        self._cfg.pop("sleep_deadline", None)
+        core.save_config(self._cfg)
         self._sync_sleep_ui()
         self._status("Časovač zrušen – monitor probuzen.", C["warn"], "warning")
 
@@ -1809,14 +1834,35 @@ class HubWindow(AcrylicWindow):
         self._tile_nap.set_text("Spánek za 30 min")
 
     def _toggle_mute(self):
-        try:
-            core.press_mute_key()
-        except Exception:
+        current = core.get_mute()
+        if current is not None:
+            self._muted = current           # skutečný stav – mohl se změnit mimo hub
+        if not core.set_mute(not self._muted):
             self._status("Nepodařilo se přepnout zvuk.", C["err"], "warning")
             return
         self._muted = not self._muted
+        self._sync_mute_tile()
+
+    def _sync_mute_tile(self):
         self._tile_mute.set_text("Zvuk ztlumen" if self._muted else "Ztlumit zvuk")
         self._tile_mute.set_active(self._muted)
+
+    def _poll_mute(self):
+        """Ztlumení z klávesnice nebo Windows se promítne i do dlaždice."""
+        current = core.get_mute()
+        if current is not None and current != self._muted:
+            self._muted = current
+            self._sync_mute_tile()
+
+    # Akce volané z API (telefon) – běží v UI vlákně přes queue()
+    def toggle_nap(self):
+        self._on_nap_tile()
+
+    def toggle_mute(self):
+        self._toggle_mute()
+
+    def api_token(self):
+        return self._cfg.get("api_token", "")
 
     # ── Počasí ───────────────────────────────────────────────
 
@@ -1829,6 +1875,39 @@ class HubWindow(AcrylicWindow):
                 data = None
             self._bridge.weather.emit(data)
         threading.Thread(target=work, daemon=True).start()
+
+    def _city_text(self):
+        return (f"Aktuálně: {self._cfg.get('weather_city', '')} "
+                f"({self._lat:.4f}, {self._lon:.4f})")
+
+    def _search_city(self):
+        name = self._entry_city.text().strip()
+        if not name:
+            return
+        self._status(f"Hledám „{name}“…", C["accent"], "search")
+
+        def work():
+            try:
+                place = weather_service.geocode(name)
+            except Exception:
+                place = False
+            self.queue(lambda: self._on_city_found(name, place))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_city_found(self, name, place):
+        if place is False:
+            self._status("Hledání města selhalo (offline?).", C["err"], "warning")
+            return
+        if place is None:
+            self._status(f"Město „{name}“ nenalezeno.", C["warn"], "warning")
+            return
+        self._lat, self._lon = place["lat"], place["lon"]
+        self._cfg.update(weather_city=place["name"], weather_lat=self._lat, weather_lon=self._lon)
+        core.save_config(self._cfg)
+        self._entry_city.setText(place["name"])
+        self._lbl_city.setText(self._city_text())
+        self._status(f"Počasí pro {place['label']} – načítám…", C["ok"], "done")
+        self._fetch_weather()
 
     def _refresh_weather_now(self):
         self._status("Aktualizuji počasí…", C["accent"], "schedule")
@@ -1879,12 +1958,14 @@ class HubWindow(AcrylicWindow):
         self._bridge.call.emit(fn)
 
     def render_api_page(self):
-        return render_page(core.local_api_url(self._api_port), VERSION)
+        return render_page(core.local_api_url(self._api_port), VERSION, self.api_token())
 
     def status_payload(self):
         return {
             "status": "ok",
             "sleep_active": self._sleep_active,
+            "muted": self._muted,
+            "nap_remaining": self._nap_remaining,
             "api_running": self._api_running,
             "api_url": core.local_api_url(self._api_port),
             "https_url": self._https_url(),
@@ -1998,6 +2079,10 @@ class HubWindow(AcrylicWindow):
             self._stop_api_server()
         else:
             self._start_api_server()
+        core.save_config(self._cfg)
+        self._switch_api.blockSignals(True)
+        self._switch_api.setChecked(self._api_running)
+        self._switch_api.blockSignals(False)
 
     # ── Nastavení ────────────────────────────────────────────
 
@@ -2031,6 +2116,9 @@ class HubWindow(AcrylicWindow):
         except ValueError:
             self._cfg["api_port"] = 8765
         ok = core.save_config(self._cfg)
+        if ok and self._api_running and self._cfg["api_port"] != self._api_port:
+            self._stop_api_server()        # nový port – server spustit znovu
+            self._cfg["api_enabled"] = True
         if ok and self._cfg["api_enabled"] and not self._api_running:
             self._start_api_server()
         elif ok and not self._cfg["api_enabled"] and self._api_running:
@@ -2069,7 +2157,8 @@ class HubWindow(AcrylicWindow):
             try:
                 core.download_update_files()
             except Exception as e:
-                self.queue(lambda: self._status(f"Update selhal: {e}", C["err"], "warning"))
+                msg = f"Update selhal: {e}"
+                self.queue(lambda: self._status(msg, C["err"], "warning"))
                 self.queue(lambda: self._btn_cta.setEnabled(True))
                 return
             self.queue(self._restart_after_update)
@@ -2193,12 +2282,35 @@ QScrollBar::add-page, QScrollBar::sub-page {{ background: none; }}
 """
 
 
+INSTANCE_KEY = "DomaciHub-single-instance"
+
+
+def _activate_running_instance() -> bool:
+    """Když už hub běží, požádá ho o zobrazení okna a vrátí True."""
+    sock = QLocalSocket()
+    sock.connectToServer(INSTANCE_KEY)
+    if not sock.waitForConnected(300):
+        return False
+    sock.write(b"show")
+    sock.waitForBytesWritten(300)
+    sock.disconnectFromServer()
+    return True
+
+
 def main():
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
+    # Jen jedna instance – druhé spuštění (plocha, Rainmeter, autostart) jen ukáže okno.
+    if _activate_running_instance():
+        return
+    QLocalServer.removeServer(INSTANCE_KEY)
+    instance_server = QLocalServer(app)
+    instance_server.listen(INSTANCE_KEY)
     QFontDatabase.addApplicationFont(MATERIAL_FONT_PATH)
     app.setStyleSheet(STYLESHEET)
     win = HubWindow()
+    instance_server.newConnection.connect(
+        lambda: (instance_server.nextPendingConnection(), win._restore_from_tray()))
     if win.start_minimized:
         win.minimize_to_tray()
     else:

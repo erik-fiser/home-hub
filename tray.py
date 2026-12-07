@@ -3,8 +3,7 @@ Systémová lišta (tray) pro Domácí Hub.
 
 Vyžaduje:  pip install pystray pillow
 Pokud chybí, TRAY_AVAILABLE je False a aplikace se chová jako dřív
-(zavření okna = konec aplikace) – žádná chyba, jen tichý fallback,
-stejně jako u volitelného psutilu v hub.py.
+(zavření okna = konec aplikace) – žádná chyba, jen tichý fallback.
 """
 
 import threading
